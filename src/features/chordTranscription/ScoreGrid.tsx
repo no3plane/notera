@@ -45,8 +45,10 @@ export const ScoreGrid = memo(function ScoreGrid({
     }
   }, [activeMeasure, playing]);
 
-  function onKeyDown(event: KeyboardEvent<HTMLInputElement>, measureIndex: number, index: number) {
+  function onKeyDown(event: KeyboardEvent<HTMLInputElement>, beatId: number) {
     if (
+      event.key !== 'Delete' ||
+      previewing ||
       event.nativeEvent.isComposing ||
       event.altKey ||
       event.metaKey ||
@@ -54,32 +56,8 @@ export const ScoreGrid = memo(function ScoreGrid({
       event.shiftKey
     )
       return;
-    if (event.key === 'Delete') {
-      if (previewing) return;
-      event.preventDefault();
-      onChord(measures[measureIndex].beats[index].id, '');
-      return;
-    }
-    let measure = measureIndex;
-    let column = index;
-    if (event.key === 'Enter') {
-      column++;
-      if (column === measures[measure].beats.length) {
-        measure++;
-        column = 0;
-      }
-    } else if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
-      const columns = grid.current
-        ? getComputedStyle(grid.current).gridTemplateColumns.split(' ').length
-        : 1;
-      measure += event.key === 'ArrowUp' ? -columns : columns;
-      column = Math.min(index, (measures[measure]?.beats.length ?? 1) - 1);
-    } else {
-      return;
-    }
     event.preventDefault();
-    const next = measures[measure]?.beats[column];
-    if (next) grid.current?.querySelector<HTMLInputElement>(`[data-beat="${next.id}"]`)?.focus();
+    onChord(beatId, '');
   }
 
   return (
@@ -94,16 +72,17 @@ export const ScoreGrid = memo(function ScoreGrid({
               className="transcription-measure"
               data-in-range={inRange || undefined}
             >
-              <button
-                type="button"
+              <div
                 className="transcription-measure-head"
+                role="button"
+                tabIndex={0}
                 aria-label={`选择${label}`}
                 aria-pressed={Boolean(inRange)}
                 onClick={(event) => onSelectMeasure(measureIndex, event.shiftKey)}
               >
                 <span>{measure.number > 0 ? `小节 ${measure.number}` : label}</span>
                 <time title={`${measure.start.toFixed(3)} 秒`}>{formatTime(measure.start)}</time>
-              </button>
+              </div>
               <div
                 className="transcription-beats"
                 style={{ gridTemplateColumns: `repeat(${beatsPerMeasure}, minmax(0, 1fr))` }}
@@ -114,10 +93,12 @@ export const ScoreGrid = memo(function ScoreGrid({
                     className="transcription-beat"
                     data-selected={beat.id === selectedBeat || undefined}
                     data-current={beat.id === activeBeat || undefined}
+                    onPointerDown={(event) => {
+                      if (event.button === 0) onSelectBeat(beat);
+                    }}
                   >
                     <span aria-hidden="true">{index + 1}</span>
                     <input
-                      data-beat={beat.id}
                       value={beat.chord}
                       readOnly={previewing}
                       aria-label={`${label}第 ${index + 1} 拍和弦`}
@@ -127,17 +108,9 @@ export const ScoreGrid = memo(function ScoreGrid({
                       spellCheck={false}
                       autoComplete="off"
                       autoCapitalize="off"
-                      tabIndex={beat.id === (selectedBeat ?? measures[0].beats[0].id) ? 0 : -1}
-                      onFocus={(event) => {
-                        onSelectBeat(beat);
-                        event.currentTarget.select();
-                      }}
-                      onPointerDown={(event) => {
-                        if (event.button === 0 && document.activeElement === event.currentTarget)
-                          onSelectBeat(beat);
-                      }}
+                      onFocus={(event) => event.currentTarget.select()}
                       onChange={(event) => onChord(beat.id, event.target.value)}
-                      onKeyDown={(event) => onKeyDown(event, measureIndex, index)}
+                      onKeyDown={(event) => onKeyDown(event, beat.id)}
                     />
                   </label>
                 ))}

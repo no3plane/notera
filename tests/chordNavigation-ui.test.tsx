@@ -2,7 +2,10 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
 import App from '../src/App';
+import { ScoreGrid } from '../src/features/chordTranscription/ScoreGrid';
+import { SongWorkspace } from '../src/features/chordTranscription/SongWorkspace';
 import * as transcriptionProjects from '../src/features/chordTranscription/projects';
+import * as transcriptionPlayback from '../src/features/chordTranscription/usePlayback';
 import { CHORD_NAVIGATION_KEY } from '../src/lib/chordPracticeNavigation';
 import { readConnectionProgress } from '../src/lib/connectionPractice';
 import { GUITAR_PROGRESS_KEY, readGuitarProgress } from '../src/lib/guitarChords';
@@ -161,14 +164,138 @@ it('lists saved transcription projects and opens one only when selected', async 
   expect(document.activeElement).toBe(firstBeat);
   await userEvent.keyboard('Dm7');
   expect(firstBeat).toHaveProperty('value', 'Dm7');
-  fireEvent.keyDown(firstBeat, { key: 'Enter' });
+  for (const key of ['Enter', 'ArrowUp', 'ArrowDown']) {
+    expect(fireEvent.keyDown(firstBeat, { key })).toBe(true);
+    expect(document.activeElement).toBe(firstBeat);
+  }
+  await userEvent.tab();
   expect(document.activeElement).toBe(secondBeat);
   expect(secondBeat).toMatchObject({ selectionStart: 0, selectionEnd: 4 });
   expect(fireEvent.keyDown(secondBeat, { key: 'ArrowLeft' })).toBe(true);
   expect(document.activeElement).toBe(secondBeat);
+  fireEvent.keyDown(secondBeat, { key: 'Delete' });
+  expect(secondBeat).toHaveProperty('value', '');
   click('返回工程列表');
   expect(screen.getByRole('button', { name: /^练习曲/ })).toBeTruthy();
   expect(screen.queryByRole('region', { name: '扒歌工作区' })).toBeNull();
+});
+
+it('seeks when pressing a beat while focusing only selects the input text', async () => {
+  const user = userEvent.setup();
+  const onSelectBeat = vi.fn();
+  const first = { id: 1, time: 0.5, chord: 'Cmaj7' };
+  const second = { id: 2, time: 1, chord: 'Dm7' };
+  render(
+    <ScoreGrid
+      measures={[{ number: 1, start: 0.5, end: 1.5, beats: [first, second] }]}
+      beatsPerMeasure={2}
+      selection={null}
+      selectedBeat={first.id}
+      activeBeat={second.id}
+      playing
+      previewing={false}
+      onSelectBeat={onSelectBeat}
+      onSelectMeasure={vi.fn()}
+      onChord={vi.fn()}
+    />,
+  );
+
+  const input = screen.getByRole<HTMLInputElement>('textbox', { name: /第 1 拍和弦/ });
+  await user.click(input);
+  expect(onSelectBeat.mock.calls).toEqual([[first]]);
+  input.setSelectionRange(2, 2);
+
+  fireEvent.focusOut(input, { relatedTarget: null });
+  fireEvent.blur(window);
+  fireEvent.focus(window);
+  fireEvent.focusIn(input, { relatedTarget: null });
+  expect(document.activeElement).toBe(input);
+  expect(onSelectBeat.mock.calls).toEqual([[first]]);
+  expect(input).toMatchObject({ selectionStart: 0, selectionEnd: 5 });
+
+  const nextInput = screen.getByRole('textbox', { name: /第 2 拍和弦/ });
+  await user.tab();
+  expect(document.activeElement).toBe(nextInput);
+  expect(nextInput).toMatchObject({ selectionStart: 0, selectionEnd: 3 });
+  expect(onSelectBeat.mock.calls).toEqual([[first]]);
+
+  await user.click(nextInput.closest('label')!);
+  expect(onSelectBeat.mock.calls).toEqual([[first], [second]]);
+});
+
+it('uses Space to toggle playback after clicking a measure heading', async () => {
+  const user = userEvent.setup();
+  const seek = vi.fn();
+  const toggle = vi.fn();
+  vi.spyOn(transcriptionPlayback, 'usePlayback').mockReturnValue({
+    container: { current: null },
+    decoded: {} as AudioBuffer,
+    duration: 3,
+    wrapper: null,
+    time: 0,
+    playing: false,
+    looping: false,
+    loadError: '',
+    playError: '',
+    commitPosition: 0,
+    seek,
+    toggle,
+    startLoop: vi.fn(),
+    stopLoop: vi.fn(),
+    syncLoop: vi.fn(),
+    setSpeed: vi.fn(),
+    setZoom: vi.fn(),
+  });
+  render(
+    <SongWorkspace
+      song={{
+        audio: new Blob(['audio']),
+        project: {
+          id: 'measure-shortcut',
+          name: '练习曲',
+          audioName: '练习曲.mp3',
+          audioFingerprint: '12:87654321',
+          duration: 3,
+          meter: '4/4',
+          firstBeat: null,
+          beats: [{ id: 1, time: 0.5, chord: 'Cmaj7' }],
+          bpm: 120,
+          analysisDone: true,
+          speed: 1,
+          position: 0,
+          updatedAt: 1000,
+        },
+      }}
+      onUpdate={vi.fn()}
+      sourcePending={false}
+      sourcePermission={false}
+      sourceError=""
+      onChooseAudio={vi.fn()}
+      onPermitAudio={vi.fn()}
+      playOnLoad={false}
+    />,
+  );
+
+  const heading = screen.getByRole('button', { name: '选择第 1 小节' });
+  await user.click(heading);
+  expect(document.activeElement).toBe(heading);
+  expect(heading.getAttribute('aria-pressed')).toBe('true');
+  expect(seek.mock.calls).toEqual([[0.5]]);
+  expect(toggle).not.toHaveBeenCalled();
+
+  await user.keyboard('  ');
+  expect(toggle).toHaveBeenCalledTimes(2);
+  expect(seek.mock.calls).toEqual([[0.5]]);
+
+  await user.keyboard('{Enter}');
+  expect(seek.mock.calls).toEqual([[0.5]]);
+  expect(toggle).toHaveBeenCalledTimes(2);
+
+  const calibration = screen.getByRole('button', { name: '校准节拍' });
+  act(() => calibration.focus());
+  await user.keyboard(' ');
+  expect(calibration.getAttribute('aria-expanded')).toBe('true');
+  expect(toggle).toHaveBeenCalledTimes(2);
 });
 
 it('shares changed keys and voicings between reference, recall and connections', () => {

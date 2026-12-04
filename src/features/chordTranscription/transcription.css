@@ -434,7 +434,7 @@
   border-color: #9db6a4;
 }
 
-.transcription button.transcription-measure-head {
+.transcription-measure-head {
   display: flex;
   width: 100%;
   min-height: 33px;
@@ -442,20 +442,21 @@
   justify-content: space-between;
   gap: 4px;
   padding: 5px 9px;
-  border: 0;
-  border-radius: 0;
   background: var(--transcription-well);
+  cursor: pointer;
   text-align: left;
   font-size: 12px;
   font-weight: 600;
 }
 
-.transcription button.transcription-measure-head:focus-visible {
+.transcription-measure-head:focus-visible {
+  outline: 2px solid var(--transcription-accent);
   outline-offset: -2px;
 }
 
-.transcription button.transcription-measure-head[aria-pressed='true'] {
+.transcription-measure-head[aria-pressed='true'] {
   background: #e8f0e9;
+  color: var(--transcription-accent);
 }
 
 .transcription-measure-head time {
