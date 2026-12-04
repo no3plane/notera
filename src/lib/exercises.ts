@@ -29,6 +29,7 @@ export const CONNECTION_MODES = {
   sus: 'sus-connection',
 } as const;
 export const TRANSCRIPTION_MODE = 'transcription';
+export const CHORD_LISTENING_MODE = 'chord-listening';
 
 export const KINDS = [
   'interval',
@@ -41,7 +42,12 @@ export const KINDS = [
 export type ExerciseKind = (typeof KINDS)[number];
 export type GuitarChordMode = (typeof GUITAR_CHORD_MODES)[PracticeChordFamily];
 export type ConnectionMode = (typeof CONNECTION_MODES)[PracticeChordFamily];
-export type Mode = ExerciseKind | GuitarChordMode | ConnectionMode | typeof TRANSCRIPTION_MODE;
+export type Mode =
+  | ExerciseKind
+  | GuitarChordMode
+  | ConnectionMode
+  | typeof TRANSCRIPTION_MODE
+  | typeof CHORD_LISTENING_MODE;
 export const isConnectionMode = (mode: Mode): mode is ConnectionMode =>
   Object.values(CONNECTION_MODES).some((value) => value === mode);
 export const isGuitarChordMode = (mode: Mode): mode is GuitarChordMode =>
@@ -79,13 +85,14 @@ export const KIND_LABELS: Record<Mode, string> = {
   'chord-connection': '常见进行',
   'seventh-connection': '常见进行',
   'sus-connection': '和弦连接',
+  [CHORD_LISTENING_MODE]: '和弦试听',
   [TRANSCRIPTION_MODE]: '扒歌',
 };
 type Topic = { label: string } & (
   { modes: readonly Mode[] } | { chordModes: Record<PracticeChordFamily, readonly Mode[]> }
 );
 export const modesForTopic = (topic: Topic, family: PracticeChordFamily): readonly Mode[] =>
-  'chordModes' in topic ? topic.chordModes[family] : topic.modes;
+  'chordModes' in topic ? [...topic.chordModes[family], CHORD_LISTENING_MODE] : topic.modes;
 export const TOPICS: Topic[] = [
   { label: '音程', modes: ['interval', 'build-note'] },
   { label: '指板', modes: ['fretboard'] },
@@ -117,6 +124,7 @@ export const MODE_DESCRIPTIONS: Record<Mode, string> = {
   'chord-connection': '选一个进行，跟随节拍练习连续换指。',
   'seventh-connection': '选一个七和弦进行，练习连续换指与落拍。',
   'sus-connection': '在和弦连接中加入挂留变化。',
+  [CHORD_LISTENING_MODE]: '试听各级和弦，自由拼接和弦进行。',
   [TRANSCRIPTION_MODE]: '导入歌曲，按拍听写和弦。',
 };
 export interface Exercise {

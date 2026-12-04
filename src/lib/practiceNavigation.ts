@@ -1,4 +1,10 @@
-import { CONNECTION_MODES, GUITAR_CHORD_MODES, KINDS, TRANSCRIPTION_MODE } from './exercises';
+import {
+  CHORD_LISTENING_MODE,
+  CONNECTION_MODES,
+  GUITAR_CHORD_MODES,
+  KINDS,
+  TRANSCRIPTION_MODE,
+} from './exercises';
 import type { Mode } from './exercises';
 
 export const LAST_PRACTICE_KEY = 'notera.last-practice.v1';
@@ -6,6 +12,7 @@ const modes: readonly string[] = [
   ...KINDS,
   ...Object.values(GUITAR_CHORD_MODES),
   ...Object.values(CONNECTION_MODES),
+  CHORD_LISTENING_MODE,
   TRANSCRIPTION_MODE,
 ];
 export const isPracticeMode = (value: unknown): value is Mode =>

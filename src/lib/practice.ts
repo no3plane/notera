@@ -2,6 +2,7 @@ import { interval, makeQuestion } from './theory';
 import { emptyProgress, pairKey } from './progress';
 import type { Level, NotePair, Progress, Quality } from './types';
 import {
+  CHORD_LISTENING_MODE,
   CHORD_MODES,
   exercisesFor,
   findExercise,
@@ -125,6 +126,7 @@ export function createSession(
   let queue: Question[];
   if (
     mode === 'fretboard' ||
+    mode === CHORD_LISTENING_MODE ||
     mode === TRANSCRIPTION_MODE ||
     isGuitarChordMode(mode) ||
     isConnectionMode(mode)

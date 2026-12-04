@@ -53,7 +53,13 @@ export default function App() {
       </header>
       <main id="main">
         <div className="page-enter">
-          <PracticePage controller={practice} play={play} format={format} onFormat={setFormat} />
+          <PracticePage
+            controller={practice}
+            play={play}
+            format={format}
+            onFormat={setFormat}
+            notify={notify}
+          />
         </div>
       </main>
       <footer>

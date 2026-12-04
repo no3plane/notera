@@ -1,6 +1,5 @@
 .DS_Store
 node_modules/
-artifacts/
 dist/
 *.tsbuildinfo
 .taste-skill/

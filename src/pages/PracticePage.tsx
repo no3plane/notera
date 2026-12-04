@@ -20,6 +20,7 @@ import {
 import type { ChordTask } from '../lib/chordPracticeNavigation';
 import { DiatonicSusOverview } from '../components/DiatonicSusOverview';
 import {
+  CHORD_LISTENING_MODE,
   chordFamilyForMode,
   findExercise,
   isForwardChordMode,
@@ -50,14 +51,16 @@ import type { PracticeController } from '../hooks/usePractice';
 import type { Level, Note, NoteFormat } from '../lib/types';
 
 const ChordTranscription = lazy(() => import('../features/chordTranscription/ChordTranscription'));
+const ChordListening = lazy(() => import('../features/chordListening/ChordListening'));
 
 interface PracticePageProps {
   controller: PracticeController;
   play: (notes: Note[]) => Promise<void>;
   format: NoteFormat;
   onFormat: (format: NoteFormat) => void;
+  notify: (message: string) => void;
 }
-export function PracticePage({ controller, play, format, onFormat }: PracticePageProps) {
+export function PracticePage({ controller, play, format, onFormat, notify }: PracticePageProps) {
   const { state, dispatch, start, reset, restore } = controller,
     s = state.session,
     progress = state.progress;
@@ -65,9 +68,10 @@ export function PracticePage({ controller, play, format, onFormat }: PracticePag
   const guitar = isGuitarChordMode(mode);
   const connection = isConnectionMode(mode);
   const transcription = mode === TRANSCRIPTION_MODE;
-  const interactive = guitar || connection || transcription;
+  const listening = mode === CHORD_LISTENING_MODE;
+  const interactive = guitar || connection || transcription || listening;
   const family = chordFamilyForMode(mode);
-  const chordWorkspace = Boolean(family);
+  const chordWorkspace = Boolean(family) || listening;
   const [preferredFamily, setPreferredFamily] = useState(() => family ?? readChordFamily());
   const [chordTask, setChordTask] = useState(() => readChordTask(mode));
   const [overview, setOverview] = useState(true);
@@ -82,7 +86,8 @@ export function PracticePage({ controller, play, format, onFormat }: PracticePag
     start('basic', value);
   }
   function changeTask(task: ChordTask) {
-    if (task === 'connection' && family === 'sus') {
+    const taskFamily = family ?? preferredFamily;
+    if (task === 'connection' && taskFamily === 'sus') {
       try {
         const saved = readConnectionProgress('triad');
         saved.settings.suspensions = true;
@@ -91,7 +96,7 @@ export function PracticePage({ controller, play, format, onFormat }: PracticePag
         /* Keep navigation available without storage. */
       }
     }
-    changeMode(modeForChordTask(task, family ?? preferredFamily), task);
+    changeMode(modeForChordTask(task, taskFamily), task);
   }
   function changeFamily(value: PracticeChordFamily) {
     if (value === family) return;
@@ -239,7 +244,7 @@ export function PracticePage({ controller, play, format, onFormat }: PracticePag
       <div className={chordWorkspace ? 'chord-practice-shell' : undefined}>
         {chordWorkspace && <ChordTaskNavigation task={chordTask} onChange={changeTask} />}
         <div className={chordWorkspace ? 'chord-workspace' : undefined}>
-          {chordWorkspace && (
+          {chordWorkspace && !listening && (
             <h2 className="chord-workspace-heading">
               {
                 CHORD_TASK_GROUPS.flatMap((group) => [...group.tasks]).find(
@@ -279,7 +284,11 @@ export function PracticePage({ controller, play, format, onFormat }: PracticePag
               </div>
             </PracticeModeToolbar>
           )}
-          {transcription ? (
+          {listening ? (
+            <Suspense fallback={<p role="status">正在打开和弦试听…</p>}>
+              <ChordListening notify={notify} embedded />
+            </Suspense>
+          ) : transcription ? (
             <Suspense fallback={<p role="status">正在打开扒歌…</p>}>
               <ChordTranscription />
             </Suspense>

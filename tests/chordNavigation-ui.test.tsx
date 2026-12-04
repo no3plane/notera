@@ -49,7 +49,7 @@ it('uses the grouped mobile task selector and goes directly to suspended-only ta
     within(picker)
       .getAllByRole('group')
       .map((group) => group.getAttribute('label')),
-  ).toEqual(['认和弦', '弹和弦', '查指法']);
+  ).toEqual(['认和弦', '弹和弦', '查指法', '试听']);
   expect(within(picker).queryByRole('option', { name: '扒歌' })).toBeNull();
   choose('当前练习', 'diatonic');
   expect(screen.getByRole('table', { name: /C 大调/ })).toBeTruthy();
@@ -65,6 +65,27 @@ it('uses the grouped mobile task selector and goes directly to suspended-only ta
   choose('当前练习', 'recall');
   expect(screen.queryByRole('img')).toBeNull();
   expect(screen.getByRole('button', { name: '弹好了，核对指法' })).toBeTruthy();
+});
+
+it('opens chord listening inside the chord topic and restores it on a direct visit', async () => {
+  const app = render(<App />);
+  expect(screen.queryByRole('link', { name: '和弦试听' })).toBeNull();
+  expect(screen.queryByRole('button', { name: '和弦试听' })).toBeNull();
+  click('和弦');
+  const navigation = screen.getByRole('navigation', { name: '和弦练习' });
+  fireEvent.click(within(navigation).getByRole('button', { name: '和弦试听' }));
+  expect(await screen.findByRole('region', { name: '自由拼接' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: '和弦', pressed: true })).toBeTruthy();
+  expect(screen.queryByRole('region', { name: '和弦进行清单' })).toBeNull();
+  expect(new URLSearchParams(location.search).get('practice')).toBe('chord-listening');
+  expect(new URLSearchParams(location.search).get('task')).toBe('listening');
+  click('音程');
+  click('和弦');
+  expect(await screen.findByRole('region', { name: '自由拼接' })).toBeTruthy();
+  app.unmount();
+  history.replaceState(null, '', '/?practice=chord-listening&task=listening#practice');
+  render(<App />);
+  expect(await screen.findByRole('region', { name: '自由拼接' })).toBeTruthy();
 });
 
 it('opens transcription as its own topic and keeps the last chord task', async () => {

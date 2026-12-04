@@ -1,4 +1,5 @@
 import {
+  CHORD_LISTENING_MODE,
   CHORD_MODES,
   CONNECTION_MODES,
   GUITAR_CHORD_MODES,
@@ -29,6 +30,7 @@ export const CHORD_TASK_GROUPS = [
     ],
   },
   { label: '查指法', tasks: [{ id: 'reference', label: '指法参考' }] },
+  { label: '试听', tasks: [{ id: 'listening', label: '和弦试听' }] },
 ] as const;
 export type ChordTask = (typeof CHORD_TASK_GROUPS)[number]['tasks'][number]['id'];
 export const CHORD_NAVIGATION_KEY = 'notera.chord-navigation.v1';
@@ -45,12 +47,15 @@ export function modeForChordTask(task: ChordTask, family: PracticeChordFamily): 
       return DIATONIC_SUS_MODE;
     case 'connection':
       return CONNECTION_MODES[family === 'sus' ? 'triad' : family];
+    case 'listening':
+      return CHORD_LISTENING_MODE;
     default:
       return GUITAR_CHORD_MODES[family];
   }
 }
 
 export function defaultChordTask(mode: Mode): ChordTask {
+  if (mode === CHORD_LISTENING_MODE) return 'listening';
   if (mode === DIATONIC_SUS_MODE) return 'diatonic';
   if (isConnectionMode(mode)) return 'connection';
   if (isGuitarChordMode(mode)) return 'reference';
@@ -59,6 +64,7 @@ export function defaultChordTask(mode: Mode): ChordTask {
 }
 
 const matches = (mode: Mode, task: unknown): task is ChordTask => {
+  if (mode === CHORD_LISTENING_MODE) return task === 'listening';
   const family = chordFamilyForMode(mode);
   return Boolean(family && isChordTask(task) && modeForChordTask(task, family) === mode);
 };
