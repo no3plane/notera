@@ -128,7 +128,10 @@ export const ScoreGrid = memo(function ScoreGrid({
                       autoComplete="off"
                       autoCapitalize="off"
                       tabIndex={beat.id === (selectedBeat ?? measures[0].beats[0].id) ? 0 : -1}
-                      onFocus={() => onSelectBeat(beat)}
+                      onFocus={(event) => {
+                        onSelectBeat(beat);
+                        event.currentTarget.select();
+                      }}
                       onPointerDown={(event) => {
                         if (event.button === 0 && document.activeElement === event.currentTarget)
                           onSelectBeat(beat);

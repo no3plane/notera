@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
 import App from '../src/App';
 import * as transcriptionProjects from '../src/features/chordTranscription/projects';
@@ -155,10 +156,14 @@ it('lists saved transcription projects and opens one only when selected', async 
   const secondBeat = within(workspace).getByRole('textbox', { name: /第 2 拍和弦/ });
   expect(firstBeat).toHaveProperty('value', 'Cmaj7');
   act(() => firstBeat.focus());
+  expect(firstBeat).toMatchObject({ selectionStart: 0, selectionEnd: 5 });
   expect(fireEvent.keyDown(firstBeat, { key: 'ArrowRight' })).toBe(true);
   expect(document.activeElement).toBe(firstBeat);
+  await userEvent.keyboard('Dm7');
+  expect(firstBeat).toHaveProperty('value', 'Dm7');
   fireEvent.keyDown(firstBeat, { key: 'Enter' });
   expect(document.activeElement).toBe(secondBeat);
+  expect(secondBeat).toMatchObject({ selectionStart: 0, selectionEnd: 4 });
   expect(fireEvent.keyDown(secondBeat, { key: 'ArrowLeft' })).toBe(true);
   expect(document.activeElement).toBe(secondBeat);
   click('返回工程列表');
