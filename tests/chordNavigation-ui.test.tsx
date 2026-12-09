@@ -227,6 +227,7 @@ it('seeks by measure, uses Space for playback, and replaces the score only when 
   const user = userEvent.setup();
   const seek = vi.fn();
   const toggle = vi.fn();
+  const setZoom = vi.fn();
   const onUpdate = vi.fn();
   const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
   const beat = new Float32Array(76).fill(-5);
@@ -248,7 +249,7 @@ it('seeks by measure, uses Space for playback, and replaces the score only when 
     seek,
     toggle,
     setSpeed: vi.fn(),
-    setZoom: vi.fn(),
+    setZoom,
   });
   render(
     <SongWorkspace
@@ -360,6 +361,23 @@ it('seeks by measure, uses Space for playback, and replaces the score only when 
     },
   });
 
+  const waveform = within(screen.getByRole('region', { name: '音频波形' }));
+  expect(transport.queryByRole('group', { name: '波形缩放' })).toBeNull();
+  const zoom = within(waveform.getByRole('group', { name: '波形缩放' }));
+  expect(zoom.getAllByRole('button')).toHaveLength(3);
+  const out = zoom.getByRole('button', { name: '缩小' });
+  const enlarge = zoom.getByRole('button', { name: '放大' });
+  const reset = zoom.getByRole('button', { name: '复位' });
+  expect(out.getAttribute('aria-disabled')).toBe('true');
+  expect(reset.getAttribute('aria-disabled')).toBe('true');
+  act(() => enlarge.focus());
+  await user.keyboard('{Enter}{Enter}{Enter}{Enter}{Enter}');
+  expect(enlarge.getAttribute('aria-disabled')).toBe('true');
+  await user.click(out);
+  await user.click(reset);
+  expect(setZoom.mock.calls).toEqual([[2], [4], [8], [16], [8], [1]]);
+  expect(reset.getAttribute('aria-disabled')).toBe('true');
+  expect(seek.mock.calls).toEqual([[0.5], [1.5]]);
 });
 
 it('previews basic analysis from an enhanced score and only saves it when applied', async () => {

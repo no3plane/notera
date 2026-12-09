@@ -18,6 +18,7 @@ import { ANALYSIS_LABELS, EMPTY_BEAT_GRID, SPEEDS } from './projects';
 import type { AnalysisMode, Project, Song } from './projects';
 import { usePlayback } from './usePlayback';
 import { WaveformMarks } from './WaveformMarks';
+import { WaveformZoom } from './WaveformZoom';
 
 interface SongWorkspaceProps {
   song: Pick<Song, 'project' | 'audio'>;
@@ -78,6 +79,7 @@ export function SongWorkspace({
     seek,
     toggle,
     setSpeed,
+    setZoom,
   } = usePlayback(audio, project.position);
   const duration = mediaDuration || project.duration;
   const { id, speed, analysis } = project;
@@ -453,6 +455,7 @@ export function SongWorkspace({
             measures={measures}
             conflicts={halfDraft?.conflicts}
           />
+          {available && <WaveformZoom onZoom={setZoom} />}
         </div>
         {(sourceError || playError) && (
           <p className="transcription-feedback" role="alert">

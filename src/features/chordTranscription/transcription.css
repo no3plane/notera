@@ -373,6 +373,88 @@
   scrollbar-color: #a8b6aa var(--transcription-well);
 }
 
+.transcription-wave-zoom {
+  --zoom-button-size: 34px;
+  position: absolute;
+  z-index: 4;
+  inset-block-start: 7px;
+  inset-inline-end: 7px;
+  display: flex;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--transcription-line);
+  border-radius: 7px;
+  background: var(--transcription-well);
+  transition: opacity 140ms ease-out;
+}
+
+.transcription .transcription-wave-zoom button {
+  display: grid;
+  width: var(--zoom-button-size);
+  min-height: var(--zoom-button-size);
+  padding: 0;
+  place-items: center;
+  border-color: transparent;
+  color: var(--transcription-accent);
+  background: transparent;
+  font-size: 12px;
+  line-height: 1;
+}
+
+.transcription-wave-zoom-mark {
+  display: grid;
+  width: 12px;
+  height: 12px;
+  place-items: center;
+}
+
+.transcription-wave-zoom-mark::before,
+.transcription-wave-zoom-mark[data-plus]::after {
+  grid-area: 1 / 1;
+  width: 10px;
+  height: 2px;
+  border-radius: 1px;
+  background: currentColor;
+  content: '';
+}
+
+.transcription-wave-zoom-mark[data-plus]::after {
+  width: 2px;
+  height: 10px;
+}
+
+.transcription .transcription-wave-zoom button:hover:not([aria-disabled='true']) {
+  background: var(--white);
+}
+
+.transcription .transcription-wave-zoom button[aria-disabled='true'] {
+  color: var(--transcription-muted);
+  background: transparent;
+  opacity: 0.65;
+  cursor: default;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  @media not (any-pointer: coarse) {
+    .transcription-wave:not(:hover) .transcription-wave-zoom:not(:has(:focus-visible)) {
+      opacity: 0;
+      pointer-events: none;
+    }
+  }
+}
+
+@media (any-pointer: coarse) {
+  .transcription-wave-zoom {
+    --zoom-button-size: 44px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .transcription-wave-zoom {
+    transition: none;
+  }
+}
+
 .transcription-score {
   margin-top: 12px;
 }
