@@ -1,4 +1,4 @@
-import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent } from 'react';
 import { Icon } from '../../components/Icon';
 import type { SongSection } from './projects';
@@ -9,11 +9,12 @@ interface ScoreGridProps {
   measures: Measure[];
   sections: SongSection[];
   beatsPerMeasure?: number;
-  selectedBeat: number | null;
   activeBeat: number | null;
   playing: boolean;
   previewing: boolean;
   onSelectBeat: (beat: Beat) => void;
+  onToggleDownbeat: (beat: Beat) => void;
+  onDeleteBeat: (beat: Beat) => void;
   onSeek: (time: number) => void;
   onChord: (id: number, chord: string) => void;
   onToggleSection: (time: number) => void;
@@ -50,16 +51,18 @@ export const ScoreGrid = memo(function ScoreGrid({
   measures,
   sections,
   beatsPerMeasure,
-  selectedBeat,
   activeBeat,
   playing,
   previewing,
   onSelectBeat,
+  onToggleDownbeat,
+  onDeleteBeat,
   onSeek,
   onChord,
   onToggleSection,
   onRenameSection,
 }: ScoreGridProps) {
+  const beatMenuPrefix = useId();
   const grid = useRef<HTMLDivElement>(null);
   const scrollArea = useRef<HTMLDivElement>(null);
   const navigation = useRef<HTMLElement>(null);
@@ -199,31 +202,66 @@ export const ScoreGrid = memo(function ScoreGrid({
                 : `repeat(${beatsPerMeasure}, minmax(0, 1fr))`,
           }}
         >
-          {measure.beats.map((beat, index) => (
-            <label
-              key={beat.id}
-              className="transcription-beat"
-              data-selected={beat.id === selectedBeat || undefined}
-              data-current={beat.id === activeBeat || undefined}
-              onPointerDown={(event) => {
-                if (event.button === 0) onSelectBeat(beat);
-              }}
-            >
-              <input
-                value={beat.chord}
-                readOnly={previewing}
-                aria-label={`${label}第 ${index + 1} 拍和弦`}
-                aria-current={beat.id === activeBeat ? 'true' : undefined}
-                title={beat.chord || `${beat.time.toFixed(3)} 秒`}
-                spellCheck={false}
-                autoComplete="off"
-                autoCapitalize="off"
-                onFocus={(event) => event.currentTarget.select()}
-                onChange={(event) => onChord(beat.id, event.target.value)}
-                onKeyDown={(event) => onKeyDown(event, beat.id)}
-              />
-            </label>
-          ))}
+          {measure.beats.map((beat, beatIndex) => {
+            const beatLabel = `${label}第 ${beatIndex + 1} 拍`;
+            const menuId = `${beatMenuPrefix}-${beat.id}`;
+            return (
+              <div
+                key={beat.id}
+                className="transcription-beat"
+                data-current={beat.id === activeBeat || undefined}
+              >
+                <input
+                  value={beat.chord}
+                  readOnly={previewing}
+                  aria-label={`${beatLabel}和弦`}
+                  aria-current={beat.id === activeBeat ? 'true' : undefined}
+                  title={beat.chord || `${beat.time.toFixed(3)} 秒`}
+                  spellCheck={false}
+                  autoComplete="off"
+                  autoCapitalize="off"
+                  onPointerDown={(event) => {
+                    if (event.button === 0) onSelectBeat(beat);
+                  }}
+                  onFocus={(event) => event.currentTarget.select()}
+                  onChange={(event) => onChord(beat.id, event.target.value)}
+                  onKeyDown={(event) => onKeyDown(event, beat.id)}
+                />
+                {!previewing && (
+                  <>
+                    <button
+                      type="button"
+                      className="transcription-beat-menu-trigger"
+                      tabIndex={-1}
+                      aria-label={`${beatLabel}操作`}
+                      popoverTarget={menuId}
+                    >
+                      <span aria-hidden="true">⋮</span>
+                    </button>
+                    <div id={menuId} popover="auto" className="transcription-beat-menu">
+                      <button
+                        type="button"
+                        disabled={index === 0 && beatIndex === 0}
+                        popoverTarget={menuId}
+                        popoverTargetAction="hide"
+                        onClick={() => onToggleDownbeat(beat)}
+                      >
+                        {beatIndex === 0 ? '取消该拍的重拍' : '设该拍为重拍'}
+                      </button>
+                      <button
+                        type="button"
+                        popoverTarget={menuId}
+                        popoverTargetAction="hide"
+                        onClick={() => onDeleteBeat(beat)}
+                      >
+                        删除该拍
+                      </button>
+                    </div>
+                  </>
+                )}
+              </div>
+            );
+          })}
         </div>
       </div>
     );

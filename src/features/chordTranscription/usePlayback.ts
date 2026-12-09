@@ -34,9 +34,10 @@ export function usePlayback(audio: Blob | null, position: number) {
     setLoadError('');
     setPlayError('');
     const compact = window.matchMedia('(max-width: 560px)');
+    const waveformHeight = () => (compact.matches ? 68 : 96);
     const player = WaveSurfer.create({
       container: container.current,
-      height: compact.matches ? 80 : 112,
+      height: waveformHeight(),
       waveColor: '#98aaa0',
       progressColor: '#397454',
       cursorColor: '#244d38',
@@ -48,7 +49,7 @@ export function usePlayback(audio: Blob | null, position: number) {
       dragToSeek: true,
       autoCenter: false,
     });
-    const resizeWaveform = () => player.setOptions({ height: compact.matches ? 80 : 112 });
+    const resizeWaveform = () => player.setOptions({ height: waveformHeight() });
     compact.addEventListener('change', resizeWaveform);
     wave.current = player;
     const unsubscribe = [

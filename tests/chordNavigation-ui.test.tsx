@@ -185,6 +185,8 @@ it('lists saved transcription projects and opens one only when selected', async 
 it('seeks when pressing a beat while focusing only selects the input text', async () => {
   const user = userEvent.setup();
   const onSelectBeat = vi.fn();
+  const onToggleDownbeat = vi.fn();
+  const onDeleteBeat = vi.fn();
   const first = { id: 1, time: 0.5, chord: 'Cmaj7' };
   const second = { id: 2, time: 1, chord: 'Dm7' };
   render(
@@ -192,11 +194,12 @@ it('seeks when pressing a beat while focusing only selects the input text', asyn
       measures={[{ number: 1, start: 0.5, beats: [first, second] }]}
       sections={[]}
       beatsPerMeasure={2}
-      selectedBeat={first.id}
       activeBeat={second.id}
       playing
       previewing={false}
       onSelectBeat={onSelectBeat}
+      onToggleDownbeat={onToggleDownbeat}
+      onDeleteBeat={onDeleteBeat}
       onSeek={vi.fn()}
       onChord={vi.fn()}
       onToggleSection={vi.fn()}
@@ -223,7 +226,19 @@ it('seeks when pressing a beat while focusing only selects the input text', asyn
   expect(nextInput).toMatchObject({ selectionStart: 0, selectionEnd: 3 });
   expect(onSelectBeat.mock.calls).toEqual([[first]]);
 
-  await user.click(nextInput.closest('label')!);
+  await user.click(nextInput);
+  expect(onSelectBeat.mock.calls).toEqual([[first], [second]]);
+
+  const trigger = screen.getByRole('button', { name: /第 2 拍操作/ });
+  await user.click(trigger);
+  const popover = document.getElementById(trigger.getAttribute('popovertarget')!)!;
+  expect(popover.getAttribute('popover')).toBe('auto');
+  expect(input.closest('.transcription-beat')?.hasAttribute('data-selected')).toBe(false);
+  expect(document.activeElement).toBe(trigger);
+  fireEvent.click(within(popover).getByText('设该拍为重拍'));
+  fireEvent.click(within(popover).getByText('删除该拍'));
+  expect(onToggleDownbeat).toHaveBeenCalledExactlyOnceWith(second);
+  expect(onDeleteBeat).toHaveBeenCalledExactlyOnceWith(second);
   expect(onSelectBeat.mock.calls).toEqual([[first], [second]]);
 });
 
@@ -314,11 +329,12 @@ it('jumps the score and playback to a section from the persistent navigation', a
       { time: 2, name: '' },
       { time: 4, name: '尾奏' },
     ],
-    selectedBeat: null,
     activeBeat: null,
     playing: false,
     previewing: false,
     onSelectBeat: vi.fn(),
+    onToggleDownbeat: vi.fn(),
+    onDeleteBeat: vi.fn(),
     onSeek,
     onChord: vi.fn(),
     onToggleSection: vi.fn(),
@@ -352,10 +368,11 @@ it('keeps the playing measure below its sticky section title', () => {
   const props = {
     measures: [{ number: 1, start: beat.time, beats: [beat] }],
     sections: [{ time: 0, name: '主歌' }],
-    selectedBeat: null,
     activeBeat: beat.id,
     previewing: false,
     onSelectBeat: vi.fn(),
+    onToggleDownbeat: vi.fn(),
+    onDeleteBeat: vi.fn(),
     onSeek: vi.fn(),
     onChord: vi.fn(),
     onToggleSection: vi.fn(),

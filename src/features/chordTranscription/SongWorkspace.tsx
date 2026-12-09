@@ -90,7 +90,6 @@ export function SongWorkspace({
   const analysisDone = analysis !== null;
   const replacementHintId = useId();
   const calibrationId = useId();
-  const [selectedId, setSelectedId] = useState<number | null>(null);
   const [calibrating, setCalibrating] = useState(false);
   const [halfTempo, setHalfTempo] = useState<HalfTempoEdit | null>(null);
   const [halfUndo, setHalfUndo] = useState<HalfTempoUndo | null>(null);
@@ -125,7 +124,6 @@ export function SongWorkspace({
       fixedMeasureGrouping: false,
     };
   }, [analysisDraft, available, beatThreshold, downbeatThreshold, duration, meter]);
-  const selectedBeat = beats.find((beat) => beat.id === selectedId) ?? null;
   const displayBeats = analysisPreview?.beats ?? halfDraft?.beats ?? beats;
   const halfDownbeatIds = useMemo(() => {
     if (!halfDraft || !downbeatIds) return undefined;
@@ -242,7 +240,6 @@ export function SongWorkspace({
 
   const selectBeat = useCallback(
     (beat: Beat) => {
-      setSelectedId(beat.id);
       setNotice('');
       seek(beat.time);
     },
@@ -283,7 +280,6 @@ export function SongWorkspace({
         setDownbeatThreshold(50);
         setAnalysisDraft({ mode, scores });
       }
-      setSelectedId(null);
       setAnalysisStatus('');
     } catch {
       if (!controller.signal.aborted) {
@@ -299,7 +295,6 @@ export function SongWorkspace({
   function cancelAnalysis() {
     analysisRequest.current?.abort();
     analysisRequest.current = null;
-    if (analysisDraft) setSelectedId(null);
     setAnalysisDraft(null);
     setAnalysisStatus('');
   }
@@ -323,42 +318,36 @@ export function SongWorkspace({
   const currentDownbeatIds = usesDetectedMeasures
     ? (displayDownbeatIds ?? []).filter((id) => id !== beats[0]?.id)
     : measures.slice(1).map((measure) => measure.beats[0].id);
-  const selectedIsFirstBeat = selectedBeat !== null && selectedBeat.id === beats[0]?.id;
-  const selectedIsDownbeat =
-    selectedIsFirstBeat || (selectedBeat !== null && currentDownbeatIds.includes(selectedBeat.id));
-
-  function toggleSelectedDownbeat() {
-    if (!selectedBeat || selectedIsFirstBeat) return;
+  function toggleDownbeat(beat: Beat) {
+    if (beat.id === beats[0]?.id) return;
     const next = new Set(currentDownbeatIds);
-    if (selectedIsDownbeat) next.delete(selectedBeat.id);
-    else next.add(selectedBeat.id);
+    const wasDownbeat = next.delete(beat.id);
+    if (!wasDownbeat) next.add(beat.id);
     const ordered = beats.filter((beat) => next.has(beat.id)).map((beat) => beat.id);
     setHalfUndo(null);
     updateGrid({
       downbeatIds: ordered,
       fixedMeasureGrouping: false,
     });
-    setNotice(selectedIsDownbeat ? '已取消该拍的重拍标记。' : '已将该拍设为重拍。');
+    setNotice(wasDownbeat ? '已取消该拍的重拍标记。' : '已将该拍设为重拍。');
   }
 
-  function deleteSelectedBeat() {
-    if (!selectedBeat) return;
+  function deleteBeat(target: Beat) {
     if (
-      selectedBeat.chord.trim() &&
-      !window.confirm(`删除这一拍也会删掉和弦「${selectedBeat.chord}」。要继续吗？`)
+      target.chord.trim() &&
+      !window.confirm(`删除这一拍也会删掉和弦「${target.chord}」。要继续吗？`)
     )
       return;
 
-    const remainingBeats = beats.filter((beat) => beat.id !== selectedBeat.id);
-    const remainingDownbeats = currentDownbeatIds.filter((id) => id !== selectedBeat.id);
-    setSelectedId(null);
+    const remainingBeats = beats.filter((beat) => beat.id !== target.id);
+    const remainingDownbeats = currentDownbeatIds.filter((id) => id !== target.id);
     setHalfUndo(null);
     updateGrid({
       beats: remainingBeats,
       downbeatIds: remainingDownbeats,
       fixedMeasureGrouping: false,
     });
-    setNotice('已删除选中的拍点。');
+    setNotice('已删除该拍。');
   }
 
   function beginHalfTempo() {
@@ -383,7 +372,6 @@ export function SongWorkspace({
     if (!halfDraft || halfDraft.conflicts.some(({ decision }) => decision === undefined)) return;
     setHalfUndo({ beats, downbeatIds, movedChords: halfDraft.movedChords });
     setHalfTempo(null);
-    if (!halfDraft.beats.some((beat) => beat.id === selectedId)) setSelectedId(null);
     updateGrid({
       beats: halfDraft.beats,
       downbeatIds: halfDownbeatIds,
@@ -529,7 +517,6 @@ export function SongWorkspace({
                               step={5}
                               value={value}
                               onChange={(event) => {
-                                setSelectedId(null);
                                 setValue(Number(event.target.value));
                               }}
                             />
@@ -539,7 +526,6 @@ export function SongWorkspace({
                           type="button"
                           disabled={beatThreshold === 50 && downbeatThreshold === 50}
                           onClick={() => {
-                            setSelectedId(null);
                             setBeatThreshold(50);
                             setDownbeatThreshold(50);
                           }}
@@ -617,29 +603,13 @@ export function SongWorkspace({
                         ))}
                       </select>
                       {beats.length > 0 && (
-                        <>
-                          <button
-                            type="button"
-                            disabled={beats.length < 2}
-                            onClick={beginHalfTempo}
-                          >
-                            节拍减半
-                          </button>
-                          <button
-                            type="button"
-                            disabled={!selectedBeat || selectedIsFirstBeat}
-                            onClick={toggleSelectedDownbeat}
-                          >
-                            {selectedIsDownbeat ? '取消该拍的重拍' : '设该拍为重拍'}
-                          </button>
-                          <button
-                            type="button"
-                            disabled={!selectedBeat}
-                            onClick={deleteSelectedBeat}
-                          >
-                            删除该拍
-                          </button>
-                        </>
+                        <button
+                          type="button"
+                          disabled={beats.length < 2}
+                          onClick={beginHalfTempo}
+                        >
+                          节拍减半
+                        </button>
                       )}
                     </div>
                   </>
@@ -665,11 +635,12 @@ export function SongWorkspace({
             measures={measures}
             sections={sections}
             beatsPerMeasure={usesDetectedMeasures ? undefined : METERS[meter]}
-            selectedBeat={displayBeats.some((beat) => beat.id === selectedId) ? selectedId : null}
             activeBeat={activeBeat}
             playing={playing}
             previewing={Boolean(halfDraft || analysisDraft || analyzing)}
             onSelectBeat={selectBeat}
+            onToggleDownbeat={toggleDownbeat}
+            onDeleteBeat={deleteBeat}
             onSeek={seek}
             onChord={setChord}
             onToggleSection={toggleSection}
