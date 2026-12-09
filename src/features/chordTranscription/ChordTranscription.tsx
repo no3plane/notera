@@ -242,16 +242,9 @@ export default function ChordTranscription() {
             </h2>
             <p>
               <span title={project.audioName}>{project.audioName}</span>
-              {project.duration > 0 && saveStatus !== 'pending' && (
-                <span
-                  role="status"
-                  className={saveStatus === 'error' ? 'transcription-save-error' : undefined}
-                >
-                  {saveStatus === 'saving'
-                    ? '正在保存谱面…'
-                    : saveStatus === 'error'
-                      ? '谱面自动保存失败，请导出工程'
-                      : '谱面已保存'}
+              {project.duration > 0 && saveStatus === 'error' && (
+                <span role="status" className="transcription-save-error">
+                  谱面自动保存失败，请导出工程
                 </span>
               )}
             </p>
