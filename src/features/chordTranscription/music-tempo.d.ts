@@ -4,7 +4,6 @@ declare module 'music-tempo' {
       pcm: Float32Array,
       options: { bufferSize: number; hopSize: number; timeStep: number; maxBeatInterval: number },
     );
-    tempo: string | number;
     beats: number[];
   }
 }

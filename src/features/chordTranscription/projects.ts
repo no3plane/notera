@@ -8,13 +8,12 @@ export const ANALYSIS_LABELS = {
 } as const;
 export type AnalysisMode = keyof typeof ANALYSIS_LABELS;
 
-export interface BeatGrid extends Score {
-  bpm: number | null;
+interface Analysis extends Score {
+  mode: AnalysisMode;
 }
 
-export const EMPTY_BEAT_GRID: BeatGrid = {
+export const EMPTY_BEAT_GRID: Score = {
   beats: [],
-  bpm: null,
   meter: '4/4',
 };
 
@@ -24,15 +23,10 @@ export interface Project {
   audioName: string;
   audioFingerprint: string;
   duration: number;
-  analysisMode: AnalysisMode;
-  grids: Partial<Record<AnalysisMode, BeatGrid>>;
+  analysis: Analysis | null;
   speed: number;
   position: number;
   updatedAt: number;
-}
-
-export function otherAnalysisMode(mode: AnalysisMode): AnalysisMode {
-  return mode === 'basic' ? 'enhanced' : 'basic';
 }
 
 export interface Song {
@@ -56,8 +50,7 @@ export async function newSong(file: File): Promise<Song> {
       audioName: file.name,
       audioFingerprint: await fingerprintAudio(file),
       duration: 0,
-      analysisMode: 'basic',
-      grids: {},
+      analysis: null,
       speed: 1,
       position: 0,
       updatedAt: Date.now(),
@@ -102,12 +95,18 @@ function newId() {
   return Array.from(crypto.getRandomValues(new Uint32Array(4)), (n) => n.toString(16)).join('-');
 }
 
-const MAGIC = 'NOTERA3\n';
+const MAGIC = 'NOTERA4\n';
 const HEADER_LENGTH = MAGIC.length + 4;
+
+function normalizeProject(project: Project): Project {
+  if (!project.analysis) return project;
+  const { mode, beats, meter, downbeatIds, fixedMeasureGrouping } = project.analysis;
+  return { ...project, analysis: { mode, beats, meter, downbeatIds, fixedMeasureGrouping } };
+}
 
 export function packProject({ audio, project }: Pick<Song, 'audio' | 'project'>): Blob {
   const header = new TextEncoder().encode(
-    JSON.stringify({ project, audioType: audio?.type ?? null }),
+    JSON.stringify({ project: normalizeProject(project), audioType: audio?.type ?? null }),
   );
   const prefix = new Uint8Array(HEADER_LENGTH);
   prefix.set(new TextEncoder().encode(MAGIC));
@@ -144,7 +143,7 @@ export async function unpackProject(file: Blob): Promise<Song> {
   }
   return {
     project: {
-      ...data.project,
+      ...normalizeProject(data.project),
       id: newId(),
       updatedAt: Date.now(),
     },
@@ -169,30 +168,21 @@ function validProject(value: unknown): value is Project {
     !SPEEDS.includes(p.speed) ||
     !Number.isFinite(p.position) ||
     p.position < 0 ||
-    p.position > p.duration ||
-    !Object.hasOwn(ANALYSIS_LABELS, p.analysisMode) ||
-    !p.grids ||
-    typeof p.grids !== 'object' ||
-    Array.isArray(p.grids)
+    p.position > p.duration
   ) {
     return false;
   }
-  const { basic, enhanced } = p.grids;
+  const { analysis } = p;
   return (
-    (basic === undefined || validBeatGrid(basic, p.duration)) &&
-    (enhanced === undefined || (basic !== undefined && validBeatGrid(enhanced, p.duration))) &&
-    (p.analysisMode === 'basic' || enhanced !== undefined)
+    analysis === null ||
+    (analysis !== undefined &&
+      Object.hasOwn(ANALYSIS_LABELS, analysis.mode) &&
+      validBeatGrid(analysis, p.duration))
   );
 }
 
-function validBeatGrid(p: BeatGrid, duration: number): boolean {
-  if (
-    !p ||
-    typeof p !== 'object' ||
-    !Object.hasOwn(METERS, p.meter) ||
-    (p.bpm !== null && (!Number.isFinite(p.bpm) || p.bpm <= 0)) ||
-    !Array.isArray(p.beats)
-  )
+function validBeatGrid(p: Score, duration: number): boolean {
+  if (!p || typeof p !== 'object' || !Object.hasOwn(METERS, p.meter) || !Array.isArray(p.beats))
     return false;
   const ids = new Set<number>();
   let lastTime = -Infinity;
@@ -225,11 +215,21 @@ let database: Promise<IDBDatabase> | undefined;
 
 function openDatabase(): Promise<IDBDatabase> {
   return (database ??= new Promise<IDBDatabase>((resolve, reject) => {
-    const request = indexedDB.open('notera-projects-v3', 1);
-    request.onupgradeneeded = () => {
+    const request = indexedDB.open('notera-projects-v4', 2);
+    request.onupgradeneeded = ({ oldVersion }) => {
       const db = request.result;
-      db.createObjectStore('projects', { keyPath: 'id' });
-      db.createObjectStore('audioHandles');
+      if (oldVersion === 0) {
+        db.createObjectStore('projects', { keyPath: 'id' });
+        db.createObjectStore('audioHandles');
+        return;
+      }
+      const cursor = request.transaction!.objectStore('projects').openCursor();
+      cursor.onsuccess = () => {
+        const entry = cursor.result;
+        if (!entry) return;
+        entry.update(normalizeProject(entry.value as Project));
+        entry.continue();
+      };
     };
     request.onsuccess = () => {
       const db = request.result;
@@ -293,16 +293,17 @@ async function writeStores(stores: string[], write: (transaction: IDBTransaction
 }
 
 export function saveProject(project: Project, existing: boolean) {
+  const record = normalizeProject(project);
   return writeStores(['projects'], (transaction) => {
     const projects = transaction.objectStore('projects');
     if (!existing) {
-      projects.put(project);
+      projects.put(record);
       return;
     }
     const entry = projects.getKey(project.id);
     entry.onsuccess = () => {
       if (entry.result === undefined) transaction.abort();
-      else projects.put(project);
+      else projects.put(record);
     };
   });
 }

@@ -65,7 +65,6 @@
 
 .transcription-header,
 .transcription-transport,
-.transcription-score-head,
 .transcription-calibration-row,
 .transcription-actions {
   display: flex;
@@ -73,8 +72,7 @@
   gap: 8px;
 }
 
-.transcription-header,
-.transcription-score-head {
+.transcription-header {
   justify-content: space-between;
   gap: 12px 20px;
   flex-wrap: wrap;
@@ -325,19 +323,8 @@
   border-inline: 3px solid currentColor;
 }
 
-.transcription-bpm {
-  display: flex;
-  align-items: baseline;
-  min-width: 64px;
-  gap: 5px;
-  color: var(--transcription-muted);
-  font-size: 12px;
-}
-
-.transcription-bpm strong {
-  color: var(--ink);
-  font-size: 18px;
-  font-weight: 650;
+.transcription-calibration-toggle {
+  margin-inline-start: auto;
 }
 
 .transcription-wave-section {
@@ -387,23 +374,7 @@
 }
 
 .transcription-score {
-  margin-top: 23px;
-}
-
-.transcription-score-head {
-  margin-bottom: 12px;
-}
-
-.transcription-score h2 {
-  font-size: 17px;
-  font-weight: 650;
-}
-
-.transcription-score .transcription-keys {
-  margin-top: 4px;
-  color: var(--transcription-muted);
-  font-size: 13px;
-  line-height: 1.6;
+  margin-top: 12px;
 }
 
 .transcription-grid-scroll {
@@ -528,14 +499,6 @@
   font-size: 13px;
 }
 
-.transcription-half-preview h3 span {
-  margin-inline-start: 5px;
-  color: var(--transcription-muted);
-  font-size: 12px;
-  font-weight: 500;
-  font-variant-numeric: tabular-nums;
-}
-
 .transcription-half-preview h3 {
   margin: 0;
   font-size: 15px;
@@ -655,10 +618,6 @@
 
   .transcription-wave {
     min-height: 82px;
-  }
-
-  .transcription-score {
-    margin-top: 15px;
   }
 
   .transcription-song h2 {

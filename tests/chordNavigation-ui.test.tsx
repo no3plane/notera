@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
 import App from '../src/App';
+import * as beatAnalysis from '../src/features/chordTranscription/beatAnalysis';
 import { ScoreGrid } from '../src/features/chordTranscription/ScoreGrid';
 import { SongWorkspace } from '../src/features/chordTranscription/SongWorkspace';
 import * as transcriptionProjects from '../src/features/chordTranscription/projects';
@@ -123,16 +124,13 @@ it('lists saved transcription projects and opens one only when selected', async 
     audioName: '练习曲.mp3',
     audioFingerprint: '12:87654321',
     duration: 3,
-    analysisMode: 'basic',
-    grids: {
-      basic: {
-        meter: '4/4',
-        beats: [
-          { id: 1, time: 0.5, chord: 'Cmaj7' },
-          { id: 2, time: 1, chord: 'iiø7' },
-        ],
-        bpm: 120,
-      },
+    analysis: {
+      mode: 'basic',
+      meter: '4/4',
+      beats: [
+        { id: 1, time: 0.5, chord: 'Cmaj7' },
+        { id: 2, time: 1, chord: 'iiø7' },
+      ],
     },
     speed: 1,
     position: 0.5,
@@ -225,11 +223,18 @@ it('seeks when pressing a beat while focusing only selects the input text', asyn
   expect(onSelectBeat.mock.calls).toEqual([[first], [second]]);
 });
 
-it('seeks by measure without selecting a range, uses Space for playback, and switches grids', async () => {
+it('seeks by measure, uses Space for playback, and replaces the score only when applying a preview', async () => {
   const user = userEvent.setup();
   const seek = vi.fn();
   const toggle = vi.fn();
   const onUpdate = vi.fn();
+  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+  const beat = new Float32Array(76).fill(-5);
+  beat[25] = beat[50] = 2;
+  vi.spyOn(beatAnalysis, 'analyzeEnhancedBeats').mockResolvedValue({
+    beat,
+    downbeat: new Float32Array(76).fill(-5),
+  });
   vi.spyOn(transcriptionPlayback, 'usePlayback').mockReturnValue({
     container: { current: null },
     decoded: {} as AudioBuffer,
@@ -255,22 +260,14 @@ it('seeks by measure without selecting a range, uses Space for playback, and swi
           audioName: '练习曲.mp3',
           audioFingerprint: '12:87654321',
           duration: 3,
-          analysisMode: 'basic',
-          grids: {
-            basic: {
-              meter: '2/4',
-              beats: [
-                { id: 1, time: 0.5, chord: 'Cmaj7' },
-                { id: 2, time: 1, chord: '' },
-                { id: 3, time: 1.5, chord: '' },
-              ],
-              bpm: 120,
-            },
-            enhanced: {
-              meter: '3/4',
-              beats: [{ id: 1, time: 0.75, chord: 'Am' }],
-              bpm: 90,
-            },
+          analysis: {
+            mode: 'basic',
+            meter: '2/4',
+            beats: [
+              { id: 1, time: 0.5, chord: 'Cmaj7' },
+              { id: 2, time: 1, chord: '' },
+              { id: 3, time: 1.5, chord: '' },
+            ],
           },
           speed: 1,
           position: 0,
@@ -308,7 +305,12 @@ it('seeks by measure without selecting a range, uses Space for playback, and swi
   expect(seek.mock.calls).toEqual([[0.5], [1.5]]);
   expect(screen.queryByRole('button', { name: /扩选|循环所选/ })).toBeNull();
 
-  const calibration = screen.getByRole('button', { name: '校准节拍' });
+  const transport = within(screen.getByLabelText('播放控制'));
+  const calibration = transport.getByRole('button', { name: '校准节拍' });
+  expect(screen.queryByRole('heading', { name: '和弦谱' })).toBeNull();
+  expect(screen.queryByRole('combobox', { name: '拍号' })).toBeNull();
+  expect(screen.queryByRole('button', { name: '增强分析' })).toBeNull();
+  expect(screen.queryByRole('button', { name: '基础分析' })).toBeNull();
   act(() => calibration.focus());
   await user.keyboard(' ');
   expect(calibration.getAttribute('aria-expanded')).toBe('true');
@@ -321,8 +323,125 @@ it('seeks by measure without selecting a range, uses Space for playback, and swi
   expect(toggle).toHaveBeenCalledTimes(3);
   await user.click(within(preview).getByRole('button', { name: '取消' }));
 
-  await user.click(screen.getByRole('button', { name: '切换到增强分析' }));
-  expect(onUpdate).toHaveBeenLastCalledWith('measure-shortcut', { analysisMode: 'enhanced' });
+  const panel = within(screen.getByRole('region', { name: '校准节拍' }));
+  const meter = panel.getByRole('combobox', { name: '拍号' });
+  expect(meter).toHaveProperty('value', '2/4');
+  await user.selectOptions(meter, '3/4');
+  expect(onUpdate).toHaveBeenCalledExactlyOnceWith('measure-shortcut', {
+    analysis: expect.objectContaining({ mode: 'basic', meter: '3/4' }),
+  });
+  onUpdate.mockClear();
+  expect(panel.getByRole('button', { name: '基础分析' })).toBeTruthy();
+  await user.click(panel.getByRole('button', { name: '增强分析' }));
+  await user.click(await panel.findByRole('button', { name: '取消' }));
+  expect(onUpdate).not.toHaveBeenCalled();
+  expect(screen.getByRole('textbox', { name: '第 1 小节第 1 拍和弦' })).toHaveProperty(
+    'value',
+    'Cmaj7',
+  );
+
+  await user.click(panel.getByRole('button', { name: '增强分析' }));
+  const apply = await panel.findByRole('button', { name: '应用到谱面' });
+  expect(panel.getByText(/清除已填和弦/)).toBeTruthy();
+  expect(onUpdate).not.toHaveBeenCalled();
+  await user.click(apply);
+  expect(confirm).not.toHaveBeenCalled();
+  expect(calibration.getAttribute('aria-expanded')).toBe('true');
+  expect(onUpdate).toHaveBeenCalledExactlyOnceWith('measure-shortcut', {
+    analysis: {
+      mode: 'enhanced',
+      meter: '2/4',
+      beats: [
+        { id: 1, time: 0.5, chord: '' },
+        { id: 2, time: 1, chord: '' },
+      ],
+      downbeatIds: undefined,
+      fixedMeasureGrouping: false,
+    },
+  });
+
+});
+
+it('previews basic analysis from an enhanced score and only saves it when applied', async () => {
+  const user = userEvent.setup();
+  const onUpdate = vi.fn();
+  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+  vi.spyOn(beatAnalysis, 'analyzeBeats')
+    .mockResolvedValueOnce([0.2])
+    .mockResolvedValueOnce([0.2, 0.7]);
+  vi.spyOn(transcriptionPlayback, 'usePlayback').mockReturnValue({
+    container: { current: null },
+    decoded: {} as AudioBuffer,
+    duration: 3,
+    wrapper: null,
+    time: 0,
+    playing: false,
+    loadError: '',
+    playError: '',
+    commitPosition: 0,
+    seek: vi.fn(),
+    toggle: vi.fn(),
+    setSpeed: vi.fn(),
+    setZoom: vi.fn(),
+  });
+  render(
+    <SongWorkspace
+      song={{
+        audio: new Blob(['audio']),
+        project: {
+          id: 'enhanced-song',
+          name: '练习曲',
+          audioName: '练习曲.mp3',
+          audioFingerprint: '12:87654321',
+          duration: 3,
+          analysis: {
+            mode: 'enhanced',
+            meter: '3/4',
+            beats: [
+              { id: 1, time: 0.5, chord: 'Cmaj7' },
+              { id: 2, time: 1, chord: '' },
+            ],
+            downbeatIds: [2],
+          },
+          speed: 1,
+          position: 0,
+          updatedAt: 1000,
+        },
+      }}
+      onUpdate={onUpdate}
+      sourcePending={false}
+      sourcePermission={false}
+      sourceError=""
+      onChooseAudio={vi.fn()}
+      onPermitAudio={vi.fn()}
+      playOnLoad={false}
+    />,
+  );
+
+  await user.click(screen.getByRole('button', { name: '校准节拍' }));
+  const panel = within(screen.getByRole('region', { name: '校准节拍' }));
+  const button = () => panel.getByRole('button', { name: '基础分析' });
+  await user.click(button());
+  expect(await panel.findByText('基础分析未找到可用拍点。')).toBeTruthy();
+  expect(screen.getByDisplayValue('Cmaj7')).toBeTruthy();
+  expect(onUpdate).not.toHaveBeenCalled();
+
+  await user.click(button());
+  expect(await panel.findByText('基础分析预览，共 2 拍。')).toBeTruthy();
+  expect(panel.getByText(/清除已填和弦/)).toBeTruthy();
+  expect(onUpdate).not.toHaveBeenCalled();
+  await user.click(panel.getByRole('button', { name: '应用到谱面' }));
+  expect(confirm).not.toHaveBeenCalled();
+  expect(onUpdate).toHaveBeenCalledExactlyOnceWith('enhanced-song', {
+    analysis: {
+      mode: 'basic',
+      meter: '3/4',
+      beats: [
+        { id: 1, time: 0.2, chord: '' },
+        { id: 2, time: 0.7, chord: '' },
+      ],
+    },
+  });
 });
 
 it('shares changed keys and voicings between reference, recall and connections', () => {

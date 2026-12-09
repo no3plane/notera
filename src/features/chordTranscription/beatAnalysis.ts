@@ -7,12 +7,7 @@ function monoSamples(audio: AudioBuffer): Float32Array<ArrayBuffer> {
   return pcm;
 }
 
-export interface BeatAnalysis {
-  bpm: number | null;
-  times: number[];
-}
-
-export function analyzeBeats(audio: AudioBuffer, signal: AbortSignal): Promise<BeatAnalysis> {
+export function analyzeBeats(audio: AudioBuffer, signal: AbortSignal): Promise<number[]> {
   return new Promise((resolve, reject) => {
     if (signal.aborted) {
       reject(signal.reason);
@@ -30,7 +25,7 @@ export function analyzeBeats(audio: AudioBuffer, signal: AbortSignal): Promise<B
       reject(signal.reason);
     };
     signal.addEventListener('abort', abort, { once: true });
-    worker.onmessage = ({ data }: MessageEvent<BeatAnalysis>) => {
+    worker.onmessage = ({ data }: MessageEvent<number[]>) => {
       finish();
       resolve(data);
     };

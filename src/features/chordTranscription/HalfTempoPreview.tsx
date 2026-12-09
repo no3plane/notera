@@ -3,7 +3,6 @@ import type { ChordDecision, HalfTempoPreviewData } from './halfTempo';
 
 interface HalfTempoPreviewProps {
   draft: HalfTempoPreviewData;
-  displayChange: string;
   onAlternative: () => void;
   onDecision: (id: number, decision: ChordDecision | undefined) => void;
   onSeek: (time: number) => void;
@@ -13,7 +12,6 @@ interface HalfTempoPreviewProps {
 
 export function HalfTempoPreview({
   draft,
-  displayChange,
   onAlternative,
   onDecision,
   onSeek,
@@ -32,7 +30,7 @@ export function HalfTempoPreview({
       aria-labelledby="transcription-half-preview-title"
     >
       <h3 ref={heading} tabIndex={-1} id="transcription-half-preview-title">
-        节拍减半预览 <span>{displayChange}</span>
+        节拍减半预览
       </h3>
       <p>保留的这组拍点从 {beats[0].time.toFixed(3)} 秒开始。可用播放器试听并跟着高亮数拍。</p>
       <div className="transcription-calibration-row">

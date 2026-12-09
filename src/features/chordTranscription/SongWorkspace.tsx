@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { analyzeBeats, analyzeEnhancedBeats, beatPeakTimes } from './beatAnalysis';
 import type { EnhancedBeatScores } from './beatAnalysis';
 import { HalfTempoPreview } from './HalfTempoPreview';
@@ -13,9 +13,9 @@ import {
   METERS,
   snapDownbeats,
 } from './score';
-import type { Beat, Meter } from './score';
-import { ANALYSIS_LABELS, EMPTY_BEAT_GRID, SPEEDS, otherAnalysisMode } from './projects';
-import type { BeatGrid, Project, Song } from './projects';
+import type { Beat, Meter, Score } from './score';
+import { ANALYSIS_LABELS, EMPTY_BEAT_GRID, SPEEDS } from './projects';
+import type { AnalysisMode, Project, Song } from './projects';
 import { usePlayback } from './usePlayback';
 import { WaveformMarks } from './WaveformMarks';
 
@@ -37,9 +37,22 @@ interface HalfTempoEdit {
 
 interface HalfTempoUndo {
   beats: Beat[];
-  downbeatIds: BeatGrid['downbeatIds'];
-  bpm: BeatGrid['bpm'];
+  downbeatIds: Score['downbeatIds'];
   movedChords: ReadonlyMap<number, string>;
+}
+
+type AnalysisDraft =
+  { mode: 'basic'; grid: Score } | { mode: 'enhanced'; scores: EnhancedBeatScores };
+
+async function detectBasicGrid(
+  audio: AudioBuffer,
+  duration: number,
+  signal: AbortSignal,
+): Promise<Score> {
+  const times = await analyzeBeats(audio, signal);
+  const beats = detectedBeats(times, duration);
+  if (beats.length < 2) return EMPTY_BEAT_GRID;
+  return { ...EMPTY_BEAT_GRID, beats };
 }
 
 export function SongWorkspace({
@@ -65,26 +78,25 @@ export function SongWorkspace({
     seek,
     toggle,
     setSpeed,
-    setZoom,
   } = usePlayback(audio, project.position);
   const duration = mediaDuration || project.duration;
-  const { id, speed, analysisMode, grids } = project;
-  const grid = grids[analysisMode] ?? EMPTY_BEAT_GRID;
-  const { bpm, beats, meter, downbeatIds, fixedMeasureGrouping } = grid;
-  const otherMode = otherAnalysisMode(analysisMode);
-  const alternateGrid = grids[otherMode];
-  const analysisDone = grids.basic !== undefined;
+  const { id, speed, analysis } = project;
+  const grid = analysis ?? EMPTY_BEAT_GRID;
+  const { beats, meter, downbeatIds, fixedMeasureGrouping } = grid;
+  const analysisDone = analysis !== null;
+  const replacementHintId = useId();
+  const calibrationId = useId();
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [calibrating, setCalibrating] = useState(false);
   const [halfTempo, setHalfTempo] = useState<HalfTempoEdit | null>(null);
   const [halfUndo, setHalfUndo] = useState<HalfTempoUndo | null>(null);
   const [notice, setNotice] = useState('');
-  const [enhancedStatus, setEnhancedStatus] = useState('');
-  const [enhancedScores, setEnhancedScores] = useState<EnhancedBeatScores | null>(null);
+  const [analysisStatus, setAnalysisStatus] = useState('');
+  const [analysisDraft, setAnalysisDraft] = useState<AnalysisDraft | null>(null);
   const [beatThreshold, setBeatThreshold] = useState(50);
   const [downbeatThreshold, setDownbeatThreshold] = useState(50);
-  const enhancedRequest = useRef<AbortController | null>(null);
-  const [zoom, setZoomLevel] = useState(1);
+  const analysisRequest = useRef<AbortController | null>(null);
+  const analyzing = analysisRequest.current !== null;
   const initialized = useRef(false);
   const requestedPlayback = useRef(false);
   const savedPosition = useRef(project.position);
@@ -95,43 +107,36 @@ export function SongWorkspace({
     [beats, halfTempo],
   );
   const hasChords = beats.some((beat) => beat.chord.trim());
-  const enhancedDraft = useMemo(() => {
-    if (!enhancedScores) return null;
-    const found = detectedBeats(beatPeakTimes(enhancedScores.beat, beatThreshold), duration);
+  const analysisPreview = useMemo<Score | null>(() => {
+    if (!available || !analysisDraft) return null;
+    if (analysisDraft.mode === 'basic') return analysisDraft.grid;
+    const { beat, downbeat } = analysisDraft.scores;
+    const found = detectedBeats(beatPeakTimes(beat, beatThreshold), duration);
     if (found.length < 2) return null;
-    const gaps = found.slice(1).map((beat, index) => beat.time - found[index].time);
-    gaps.sort((a, b) => a - b);
-    const boundaries = snapDownbeats(
-      found,
-      beatPeakTimes(enhancedScores.downbeat, downbeatThreshold),
-    );
+    const boundaries = snapDownbeats(found, beatPeakTimes(downbeat, downbeatThreshold));
     return {
+      meter,
       beats: found,
-      bpm: 60 / gaps[Math.floor(gaps.length / 2)],
       downbeatIds: boundaries.length ? boundaries : undefined,
       fixedMeasureGrouping: false,
     };
-  }, [enhancedScores, beatThreshold, downbeatThreshold, duration]);
-  const enhancedPreview = available ? enhancedDraft : null;
+  }, [analysisDraft, available, beatThreshold, downbeatThreshold, duration, meter]);
   const selectedBeat = beats.find((beat) => beat.id === selectedId) ?? null;
-  const displayBeats = enhancedPreview?.beats ?? halfDraft?.beats ?? beats;
+  const displayBeats = analysisPreview?.beats ?? halfDraft?.beats ?? beats;
   const halfDownbeatIds = useMemo(() => {
     if (!halfDraft || !downbeatIds) return undefined;
     const boundaries = new Set(downbeatIds);
     const times = beats.filter((beat) => boundaries.has(beat.id)).map((beat) => beat.time);
     return snapDownbeats(halfDraft.beats, times);
   }, [halfDraft, beats, downbeatIds]);
-  const displayDownbeatIds = enhancedPreview
-    ? enhancedPreview.downbeatIds
+  const displayDownbeatIds = analysisPreview
+    ? analysisPreview.downbeatIds
     : (halfDownbeatIds ?? downbeatIds);
   const hasDownbeatLayout = displayDownbeatIds !== undefined;
   const usesDetectedMeasures =
-    hasDownbeatLayout && !(enhancedPreview?.fixedMeasureGrouping ?? fixedMeasureGrouping);
-  useEffect(() => () => enhancedRequest.current?.abort(), [decoded, id]);
-  const halfBpm = bpm === null ? null : bpm / 2;
-  const bpmChange =
-    bpm === null || halfBpm === null ? '' : `${Math.round(bpm)} → ${Math.round(halfBpm)} BPM`;
-  const displayBpm = enhancedPreview?.bpm ?? (halfDraft ? halfBpm : bpm);
+    hasDownbeatLayout &&
+    !(analysisPreview ? analysisPreview.fixedMeasureGrouping : fixedMeasureGrouping);
+  useEffect(() => () => analysisRequest.current?.abort(), [decoded, id]);
   const measures = useMemo(
     () =>
       measuresFor({
@@ -144,9 +149,10 @@ export function SongWorkspace({
   const activeBeat = available ? (displayBeats[beatIndexAt(displayBeats, time)]?.id ?? null) : null;
   const update = useCallback((changes: Partial<Project>) => onUpdate(id, changes), [id, onUpdate]);
   const updateGrid = useCallback(
-    (changes: Partial<BeatGrid>) =>
-      update({ grids: { ...grids, [analysisMode]: { ...grid, ...changes } } }),
-    [update, grids, analysisMode, grid],
+    (changes: Partial<Score>) => {
+      if (analysis) update({ analysis: { ...analysis, ...changes } });
+    },
+    [update, analysis],
   );
 
   useEffect(() => {
@@ -158,22 +164,13 @@ export function SongWorkspace({
   useEffect(() => {
     if (!decoded || !detecting) return;
     const controller = new AbortController();
-    void analyzeBeats(decoded, controller.signal)
-      .then(({ bpm, times }) => {
+    void detectBasicGrid(decoded, duration, controller.signal)
+      .then((grid) => {
         if (controller.signal.aborted) return;
-        const found = detectedBeats(times, duration);
-        update({
-          grids: {
-            basic: {
-              ...EMPTY_BEAT_GRID,
-              bpm: found.length > 1 && bpm && Number.isFinite(bpm) && bpm > 0 ? bpm : null,
-              beats: found.length > 1 ? found : [],
-            },
-          },
-        });
+        update({ analysis: { ...grid, mode: 'basic' } });
       })
       .catch(() => {
-        if (!controller.signal.aborted) update({ grids: { basic: EMPTY_BEAT_GRID } });
+        if (!controller.signal.aborted) update({ analysis: { ...EMPTY_BEAT_GRID, mode: 'basic' } });
       });
     return () => controller.abort();
   }, [decoded, detecting, duration, update]);
@@ -233,56 +230,71 @@ export function SongWorkspace({
 
   const setChord = useCallback(
     (id: number, chord: string) => {
-      if (halfTempo || enhancedScores || enhancedRequest.current) return;
+      if (halfTempo || analysisDraft || analysisRequest.current) return;
       updateGrid({ beats: beats.map((beat) => (beat.id === id ? { ...beat, chord } : beat)) });
     },
-    [beats, enhancedScores, halfTempo, updateGrid],
+    [beats, analysisDraft, halfTempo, updateGrid],
   );
 
-  async function startEnhancedAnalysis() {
-    if (!decoded || detecting || alternateGrid || enhancedRequest.current || enhancedScores) return;
+  async function startAnalysis(mode: AnalysisMode) {
+    if (!available || !decoded || detecting || analysisRequest.current || analysisDraft) return;
     const controller = new AbortController();
-    enhancedRequest.current = controller;
-    setCalibrating(false);
-    setEnhancedStatus('正在准备增强分析，首次需下载约 220 MB…');
+    analysisRequest.current = controller;
+    const label = ANALYSIS_LABELS[mode];
+    setAnalysisStatus(
+      mode === 'enhanced' ? '正在准备增强分析，首次需下载约 220 MB…' : '正在进行基础分析…',
+    );
     try {
-      const scores = await analyzeEnhancedBeats(decoded, controller.signal, () =>
-        setEnhancedStatus('正在本机分析节拍…'),
-      );
-      if (controller.signal.aborted) return;
+      if (mode === 'basic') {
+        const grid = await detectBasicGrid(decoded, duration, controller.signal);
+        if (controller.signal.aborted) return;
+        if (!grid.beats.length) {
+          setAnalysisStatus('基础分析未找到可用拍点。');
+          return;
+        }
+        setAnalysisDraft({ mode, grid });
+      } else {
+        const scores = await analyzeEnhancedBeats(decoded, controller.signal, () => {
+          if (!controller.signal.aborted) setAnalysisStatus('正在本机进行增强分析…');
+        });
+        if (controller.signal.aborted) return;
+        setBeatThreshold(50);
+        setDownbeatThreshold(50);
+        setAnalysisDraft({ mode, scores });
+      }
       setSelectedId(null);
-      setBeatThreshold(50);
-      setDownbeatThreshold(50);
-      setEnhancedScores(scores);
-      setEnhancedStatus('');
+      setAnalysisStatus('');
     } catch {
       if (!controller.signal.aborted) {
-        setEnhancedStatus('增强分析暂不可用，已保留原有结果。可以联网后重试。');
+        setAnalysisStatus(
+          `${label}失败。${mode === 'enhanced' ? '可以联网后重试。' : '可以重试。'}`,
+        );
       }
     } finally {
-      if (enhancedRequest.current === controller) enhancedRequest.current = null;
+      if (analysisRequest.current === controller) analysisRequest.current = null;
     }
   }
 
-  function dismissEnhancedPreview() {
-    setSelectedId(null);
-    setEnhancedScores(null);
-    setEnhancedStatus('');
+  function cancelAnalysis() {
+    analysisRequest.current?.abort();
+    analysisRequest.current = null;
+    if (analysisDraft) setSelectedId(null);
+    setAnalysisDraft(null);
+    setAnalysisStatus('');
   }
 
-  function selectAnalysis(enhanced?: BeatGrid) {
-    update({
-      analysisMode: otherMode,
-      ...(enhanced && { grids: { ...grids, enhanced } }),
-    });
-    dismissEnhancedPreview();
+  function applyAnalysis() {
+    if (!analysisDraft || !analysisPreview) return;
+    const { mode } = analysisDraft;
+    update({ analysis: { ...analysisPreview, meter, mode } });
+    cancelAnalysis();
     setHalfUndo(null);
-    setCalibrating(false);
-    setNotice(`已切换到「${ANALYSIS_LABELS[otherMode]}」。`);
+    setNotice(`已应用${ANALYSIS_LABELS[mode]}。`);
   }
 
   function toggleCalibration() {
     setHalfTempo(null);
+    if (calibrating) cancelAnalysis();
     setCalibrating(!calibrating);
     setNotice('');
   }
@@ -348,12 +360,11 @@ export function SongWorkspace({
 
   function applyHalfTempo() {
     if (!halfDraft || halfDraft.conflicts.some(({ decision }) => decision === undefined)) return;
-    setHalfUndo({ beats, bpm, downbeatIds, movedChords: halfDraft.movedChords });
+    setHalfUndo({ beats, downbeatIds, movedChords: halfDraft.movedChords });
     setHalfTempo(null);
     if (!halfDraft.beats.some((beat) => beat.id === selectedId)) setSelectedId(null);
     updateGrid({
       beats: halfDraft.beats,
-      bpm: halfBpm,
       downbeatIds: halfDownbeatIds,
     });
   }
@@ -363,7 +374,6 @@ export function SongWorkspace({
     setHalfUndo(null);
     updateGrid({
       beats: restoreHalfTempoBeats(halfUndo.beats, beats, halfUndo.movedChords),
-      bpm: halfUndo.bpm,
       downbeatIds: halfUndo.downbeatIds,
     });
     setNotice('已撤销节拍减半。');
@@ -413,57 +423,16 @@ export function SongWorkspace({
             </select>
           </label>
         )}
-        <div className="transcription-bpm">
-          <strong>{displayBpm ? Math.round(displayBpm) : '—'}</strong>
-          <span>{halfDraft ? 'BPM 预览' : 'BPM'}</span>
-        </div>
-        <label>
-          拍号
-          <select
-            value={usesDetectedMeasures ? 'detected' : meter}
-            disabled={
-              !available ||
-              !analysisDone ||
-              Boolean(enhancedScores) ||
-              Boolean(enhancedRequest.current) ||
-              Boolean(halfDraft)
-            }
-            onChange={(event) => {
-              const value = event.target.value;
-              if (value === 'detected') updateGrid({ fixedMeasureGrouping: false });
-              else
-                updateGrid({
-                  meter: value as Meter,
-                  fixedMeasureGrouping: hasDownbeatLayout,
-                });
-            }}
-          >
-            {hasDownbeatLayout && <option value="detected">按重拍划分</option>}
-            {(Object.keys(METERS) as Meter[]).map((value) => (
-              <option key={value}>{value}</option>
-            ))}
-          </select>
-        </label>
-        {audio && !loadError && (
-          <label>
-            波形缩放
-            <select
-              value={zoom}
-              disabled={!available}
-              onChange={(event) => {
-                const factor = Number(event.target.value);
-                setZoomLevel(factor);
-                setZoom(factor);
-              }}
-            >
-              {[1, 2, 4, 8, 16].map((factor) => (
-                <option key={factor} value={factor}>
-                  {factor}×
-                </option>
-              ))}
-            </select>
-          </label>
-        )}
+        <button
+          type="button"
+          className="transcription-calibration-toggle"
+          disabled={!calibrating && (!available || detecting)}
+          aria-expanded={calibrating}
+          aria-controls={calibrating && available ? calibrationId : undefined}
+          onClick={toggleCalibration}
+        >
+          校准节拍
+        </button>
       </div>
       <section className="transcription-wave-section" aria-label="音频波形">
         <div className="transcription-wave" data-waiting-for-source={!audio || undefined}>
@@ -493,148 +462,171 @@ export function SongWorkspace({
       </section>
 
       <section className="transcription-score" aria-label="和弦谱">
-        <div className="transcription-score-head">
-          <h2>和弦谱</h2>
-          <button
-            type="button"
-            disabled={
-              !available ||
-              detecting ||
-              !beats.length ||
-              Boolean(enhancedScores) ||
-              Boolean(enhancedRequest.current)
-            }
-            aria-expanded={calibrating}
-            onClick={toggleCalibration}
-          >
-            校准节拍
-          </button>
-        </div>
-        {available &&
-          calibrating &&
-          (halfDraft ? (
-            <HalfTempoPreview
-              draft={halfDraft}
-              displayChange={bpmChange}
-              onAlternative={() =>
-                setHalfTempo((draft) => draft && { ...draft, phase: draft.phase === 0 ? 1 : 0 })
-              }
-              onDecision={setChordDecision}
-              onSeek={seek}
-              onCancel={() => setHalfTempo(null)}
-              onApply={applyHalfTempo}
-            />
-          ) : (
-            <div className="transcription-calibration">
-              <div className="transcription-calibration-row" role="group" aria-label="节拍校准">
-                <button type="button" disabled={beats.length < 2} onClick={beginHalfTempo}>
-                  节拍减半
-                </button>
-                <button
-                  type="button"
-                  disabled={!selectedBeat || selectedIsFirstBeat}
-                  onClick={toggleSelectedDownbeat}
-                >
-                  {selectedIsDownbeat ? '取消该拍的重拍' : '设该拍为重拍'}
-                </button>
-                <button type="button" disabled={!selectedBeat} onClick={deleteSelectedBeat}>
-                  删除该拍
-                </button>
-              </div>
-            </div>
-          ))}
-        {(available || alternateGrid) && !detecting && !halfDraft && (
-          <div className="transcription-calibration-notice">
-            {enhancedScores ? (
-              <>
-                {[
-                  { label: '拍点筛选门槛', value: beatThreshold, setValue: setBeatThreshold },
-                  {
-                    label: '重拍（小节首拍）门槛',
-                    value: downbeatThreshold,
-                    setValue: setDownbeatThreshold,
-                  },
-                ].map(({ label, value, setValue }) => (
-                  <label key={label}>
-                    {label} {value} / 100
-                    <input
-                      type="range"
-                      min={20}
-                      max={90}
-                      step={5}
-                      value={value}
-                      onChange={(event) => {
-                        setSelectedId(null);
-                        setValue(Number(event.target.value));
-                      }}
-                    />
-                  </label>
-                ))}
-                <button
-                  type="button"
-                  disabled={beatThreshold === 50 && downbeatThreshold === 50}
-                  onClick={() => {
-                    setSelectedId(null);
-                    setBeatThreshold(50);
-                    setDownbeatThreshold(50);
-                  }}
-                >
-                  恢复默认门槛
-                </button>
-                <button type="button" onClick={dismissEnhancedPreview}>
-                  放弃预览
-                </button>
-                <button
-                  type="button"
-                  disabled={!enhancedPreview}
-                  onClick={() => {
-                    if (!enhancedPreview) return;
-                    selectAnalysis({ ...enhancedPreview, meter });
-                  }}
-                >
-                  应用增强节拍
-                </button>
-              </>
-            ) : enhancedRequest.current ? (
-              <button
-                type="button"
-                onClick={() => {
-                  enhancedRequest.current?.abort();
-                  enhancedRequest.current = null;
-                  setEnhancedStatus('');
-                }}
-              >
-                取消分析
-              </button>
-            ) : alternateGrid ? (
-              <button type="button" onClick={() => selectAnalysis()}>
-                切换到{ANALYSIS_LABELS[otherMode]}
-              </button>
+        {available && calibrating && (
+          <section id={calibrationId} aria-label="校准节拍">
+            {halfDraft ? (
+              <HalfTempoPreview
+                draft={halfDraft}
+                onAlternative={() =>
+                  setHalfTempo((draft) => draft && { ...draft, phase: draft.phase === 0 ? 1 : 0 })
+                }
+                onDecision={setChordDecision}
+                onSeek={seek}
+                onCancel={() => setHalfTempo(null)}
+                onApply={applyHalfTempo}
+              />
             ) : (
-              <button type="button" onClick={startEnhancedAnalysis}>
-                增强节拍分析
-              </button>
+              <div className="transcription-calibration">
+                {analysisDraft ? (
+                  <>
+                    <p role="status">
+                      {analysisPreview
+                        ? `${ANALYSIS_LABELS[analysisDraft.mode]}预览，共 ${analysisPreview.beats.length} 拍${analysisPreview.downbeatIds?.length ? `，${analysisPreview.downbeatIds.length} 个小节首拍` : ''}。`
+                        : '当前门槛下不足两拍，请调低门槛。'}
+                    </p>
+                    {analysisDraft.mode === 'enhanced' && (
+                      <div className="transcription-calibration-row">
+                        {[
+                          {
+                            label: '拍点筛选门槛',
+                            value: beatThreshold,
+                            setValue: setBeatThreshold,
+                          },
+                          {
+                            label: '重拍（小节首拍）门槛',
+                            value: downbeatThreshold,
+                            setValue: setDownbeatThreshold,
+                          },
+                        ].map(({ label, value, setValue }) => (
+                          <label key={label}>
+                            {label} {value} / 100
+                            <input
+                              type="range"
+                              min={20}
+                              max={90}
+                              step={5}
+                              value={value}
+                              onChange={(event) => {
+                                setSelectedId(null);
+                                setValue(Number(event.target.value));
+                              }}
+                            />
+                          </label>
+                        ))}
+                        <button
+                          type="button"
+                          disabled={beatThreshold === 50 && downbeatThreshold === 50}
+                          onClick={() => {
+                            setSelectedId(null);
+                            setBeatThreshold(50);
+                            setDownbeatThreshold(50);
+                          }}
+                        >
+                          恢复默认门槛
+                        </button>
+                      </div>
+                    )}
+                    {beats.length > 0 && (
+                      <p id={replacementHintId}>
+                        {hasChords
+                          ? '应用后将替换当前拍点和节拍校准，并清除已填和弦。'
+                          : '应用后将替换当前拍点和节拍校准。'}
+                      </p>
+                    )}
+                    <div className="transcription-calibration-row">
+                      <button type="button" onClick={cancelAnalysis}>
+                        取消
+                      </button>
+                      <button
+                        type="button"
+                        className="transcription-primary"
+                        disabled={!analysisPreview}
+                        aria-describedby={beats.length > 0 ? replacementHintId : undefined}
+                        onClick={applyAnalysis}
+                      >
+                        应用到谱面
+                      </button>
+                    </div>
+                  </>
+                ) : analyzing ? (
+                  <div className="transcription-calibration-row">
+                    <p role="status">{analysisStatus}</p>
+                    <button type="button" onClick={cancelAnalysis}>
+                      取消分析
+                    </button>
+                  </div>
+                ) : (
+                  <>
+                    <div
+                      className="transcription-calibration-row"
+                      role="group"
+                      aria-label="节拍分析"
+                    >
+                      <button type="button" onClick={() => void startAnalysis('basic')}>
+                        {ANALYSIS_LABELS.basic}
+                      </button>
+                      <button type="button" onClick={() => void startAnalysis('enhanced')}>
+                        {ANALYSIS_LABELS.enhanced}
+                      </button>
+                      {analysis && <p>当前使用{ANALYSIS_LABELS[analysis.mode]}。</p>}
+                    </div>
+                    {analysisStatus && <p role="status">{analysisStatus}</p>}
+                    <div
+                      className="transcription-calibration-row"
+                      role="group"
+                      aria-label="手动校准"
+                    >
+                      <select
+                        aria-label="拍号"
+                        value={usesDetectedMeasures ? 'detected' : meter}
+                        onChange={(event) => {
+                          const value = event.target.value;
+                          if (value === 'detected') updateGrid({ fixedMeasureGrouping: false });
+                          else
+                            updateGrid({
+                              meter: value as Meter,
+                              fixedMeasureGrouping: hasDownbeatLayout,
+                            });
+                        }}
+                      >
+                        {hasDownbeatLayout && <option value="detected">按重拍划分</option>}
+                        {(Object.keys(METERS) as Meter[]).map((value) => (
+                          <option key={value}>{value}</option>
+                        ))}
+                      </select>
+                      {beats.length > 0 && (
+                        <>
+                          <button
+                            type="button"
+                            disabled={beats.length < 2}
+                            onClick={beginHalfTempo}
+                          >
+                            节拍减半
+                          </button>
+                          <button
+                            type="button"
+                            disabled={!selectedBeat || selectedIsFirstBeat}
+                            onClick={toggleSelectedDownbeat}
+                          >
+                            {selectedIsDownbeat ? '取消该拍的重拍' : '设该拍为重拍'}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={!selectedBeat}
+                            onClick={deleteSelectedBeat}
+                          >
+                            删除该拍
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  </>
+                )}
+              </div>
             )}
-            <p
-              className="transcription-feedback"
-              role={enhancedStatus || enhancedScores ? 'status' : undefined}
-            >
-              {enhancedScores
-                ? enhancedPreview
-                  ? enhancedPreview.downbeatIds?.length
-                    ? `预览：${enhancedPreview.beats.length} 拍，${enhancedPreview.downbeatIds.length} 个小节首拍。`
-                    : `预览：${enhancedPreview.beats.length} 拍。按所选拍号分组。`
-                  : '当前门槛下不足两拍，请调低门槛。'
-                : enhancedStatus ||
-                  (alternateGrid
-                    ? `当前使用${ANALYSIS_LABELS[analysisMode]}。两套谱面各自保存和弦和校准。`
-                    : hasChords
-                      ? '应用增强分析后，可切回基础分析查看已填和弦。'
-                      : '首次使用增强分析约需下载 220 MB，歌曲在本机分析。')}
-            </p>
-          </div>
+          </section>
         )}
-        {!halfDraft && (notice || halfUndo) && (
+        {!halfDraft && !analysisDraft && !analyzing && (notice || halfUndo) && (
           <div className="transcription-calibration-notice">
             <p className="transcription-feedback" role="status">
               {notice || '已应用节拍减半。'}
@@ -653,7 +645,7 @@ export function SongWorkspace({
             selectedBeat={displayBeats.some((beat) => beat.id === selectedId) ? selectedId : null}
             activeBeat={activeBeat}
             playing={playing}
-            previewing={Boolean(halfDraft || enhancedScores || enhancedRequest.current)}
+            previewing={Boolean(halfDraft || analysisDraft || analyzing)}
             onSelectBeat={selectBeat}
             onSeek={seek}
             onChord={setChord}
@@ -662,26 +654,12 @@ export function SongWorkspace({
           <div className="transcription-score-empty">
             <p role={detecting ? 'status' : undefined}>
               {detecting
-                ? '正在本地检测节拍…'
+                ? '正在进行基础分析…'
                 : available
-                  ? '这段音频没有检测到可用节拍。可以重新检测或换一段音频。'
+                  ? '当前谱面没有拍点。可以打开「校准节拍」选择分析方式。'
                   : '和弦格将在音频载入并检测节拍后出现。'}
             </p>
-            {available &&
-              analysisDone &&
-              !alternateGrid &&
-              !enhancedRequest.current &&
-              !enhancedScores && (
-                <button type="button" onClick={() => update({ grids: {} })}>
-                  重新检测
-                </button>
-              )}
           </div>
-        )}
-        {measures.length > 0 && !halfDraft && (
-          <p className="transcription-keys">
-            Tab 换格 · Delete 清空{available && ' · 空格播放 / 暂停'}
-          </p>
         )}
       </section>
     </>

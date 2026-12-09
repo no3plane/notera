@@ -10,8 +10,8 @@ self.onmessage = ({ data }: MessageEvent<{ pcm: Float32Array; sampleRate: number
       timeStep: hopSize / sampleRate,
       maxBeatInterval: 1.5,
     });
-    self.postMessage({ bpm: Number(analysis.tempo), times: analysis.beats });
+    self.postMessage(analysis.beats);
   } catch {
-    self.postMessage({ bpm: null, times: [] });
+    self.postMessage([]);
   }
 };

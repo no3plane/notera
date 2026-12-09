@@ -160,8 +160,9 @@ describe('chord transcription project file', () => {
     song.project.duration = 2;
     const beats = detectedBeats([0.35, 0.99], 2);
     beats[1].chord = 'iiø7';
-    song.project.grids.basic = {
+    song.project.analysis = {
       ...EMPTY_BEAT_GRID,
+      mode: 'basic',
       beats,
       downbeatIds: [beats[1].id],
       fixedMeasureGrouping: true,
@@ -179,38 +180,52 @@ describe('chord transcription project file', () => {
     await expect(unpackProject(packProject(song).slice(0, 15))).rejects.toThrow('无法读取此工程');
   });
 
-  it('round trips named analysis grids with separate chords and the active choice', async () => {
+  it('round trips the enhanced score using the same analysis field as the basic score', async () => {
     const song = await newSong(new File(['audio'], 'test.wav'));
     song.project.duration = 3;
-    song.project.analysisMode = 'enhanced';
-    song.project.grids = {
-      basic: { ...EMPTY_BEAT_GRID, beats: [{ id: 1, time: 0.25, chord: 'Cmaj7' }] },
-      enhanced: {
-        meter: '3/4',
-        bpm: 120,
-        downbeatIds: [1],
-        beats: [{ id: 1, time: 0.5, chord: 'Am' }],
-      },
+    song.project.analysis = {
+      mode: 'enhanced',
+      meter: '3/4',
+      downbeatIds: [1],
+      beats: [{ id: 1, time: 0.5, chord: 'Am' }],
     };
     const { project } = await unpackProject(packProject(song));
-    expect(project.analysisMode).toBe('enhanced');
-    expect(project.grids).toEqual(song.project.grids);
+    expect(project.analysis).toEqual(song.project.analysis);
     await expect(
       unpackProject(
         packProject({
           ...song,
-          project: { ...project, grids: { basic: project.grids.basic } },
+          project: { ...project, analysis: { ...song.project.analysis, downbeatIds: [2] } },
         }),
       ),
     ).rejects.toThrow('无法读取此工程');
+  });
+
+  it('imports current-format scores with a legacy BPM field and omits it when exporting', async () => {
+    const song = await newSong(new File(['audio'], 'test.wav'));
+    const project = {
+      ...song.project,
+      duration: 3,
+      analysis: { ...EMPTY_BEAT_GRID, mode: 'basic' as const, bpm: 120 },
+    };
+    const magic = new TextEncoder().encode('NOTERA4\n');
+    const header = new TextEncoder().encode(JSON.stringify({ project, audioType: null }));
+    const headerLength = new DataView(new ArrayBuffer(4));
+    headerLength.setUint32(0, header.length);
+    const file = new Blob([magic, headerLength.buffer, header]);
+
+    const restored = await unpackProject(file);
+    expect(restored.project.analysis).toEqual({ ...EMPTY_BEAT_GRID, mode: 'basic' });
+    expect(await packProject({ audio: null, project }).text()).not.toContain('"bpm"');
   });
 
   it('relinks a score-only project to matching bytes without replacing the saved transcription', async () => {
     const file = new File([new Uint8Array([23, 25, 227, 0])], '原录音.mp3', { type: 'audio/mpeg' });
     const song = await newSong(file);
     song.project.duration = 2;
-    song.project.grids.basic = {
+    song.project.analysis = {
       ...EMPTY_BEAT_GRID,
+      mode: 'basic',
       beats: [{ id: 1, time: 0.25, chord: 'Cmaj7' }],
     };
     const score = await unpackProject(packProject({ ...song, audio: null }));
