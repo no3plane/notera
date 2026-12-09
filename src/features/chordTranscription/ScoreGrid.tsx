@@ -172,8 +172,7 @@ export const ScoreGrid = memo(function ScoreGrid({
             aria-label={`跳到${label}`}
             onClick={() => seekToMeasure(measure)}
           >
-            <span>小节 {measure.number}</span>
-            <time title={`${measure.start.toFixed(3)} 秒`}>{formatTime(measure.start)}</time>
+            <span>{measure.number}</span>
           </div>
           {index > 0 && !startsSection && !previewing && (
             <button
@@ -186,7 +185,8 @@ export const ScoreGrid = memo(function ScoreGrid({
                 onToggleSection(measure.start);
               }}
             >
-              分段
+              <span>分段</span>
+              <Icon name="flag" />
             </button>
           )}
         </div>
@@ -209,14 +209,12 @@ export const ScoreGrid = memo(function ScoreGrid({
                 if (event.button === 0) onSelectBeat(beat);
               }}
             >
-              <span aria-hidden="true">{index + 1}</span>
               <input
                 value={beat.chord}
                 readOnly={previewing}
                 aria-label={`${label}第 ${index + 1} 拍和弦`}
                 aria-current={beat.id === activeBeat ? 'true' : undefined}
                 title={beat.chord || `${beat.time.toFixed(3)} 秒`}
-                placeholder="·"
                 spellCheck={false}
                 autoComplete="off"
                 autoCapitalize="off"
@@ -282,7 +280,9 @@ export const ScoreGrid = memo(function ScoreGrid({
                       event.currentTarget.blur();
                     }}
                   />
-                  <span>{range}</span>
+                  <span>
+                    {range} · {formatTime(measures[start].start)}
+                  </span>
                   {start > 0 && !previewing && (
                     <button
                       type="button"
