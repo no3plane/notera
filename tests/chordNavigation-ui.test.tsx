@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { useState } from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
 import App from '../src/App';
 import * as beatAnalysis from '../src/features/chordTranscription/beatAnalysis';
@@ -189,6 +190,7 @@ it('seeks when pressing a beat while focusing only selects the input text', asyn
   render(
     <ScoreGrid
       measures={[{ number: 1, start: 0.5, beats: [first, second] }]}
+      sections={[]}
       beatsPerMeasure={2}
       selectedBeat={first.id}
       activeBeat={second.id}
@@ -197,6 +199,8 @@ it('seeks when pressing a beat while focusing only selects the input text', asyn
       onSelectBeat={onSelectBeat}
       onSeek={vi.fn()}
       onChord={vi.fn()}
+      onToggleSection={vi.fn()}
+      onRenameSection={vi.fn()}
     />,
   );
 
@@ -221,6 +225,153 @@ it('seeks when pressing a beat while focusing only selects the input text', asyn
 
   await user.click(nextInput.closest('label')!);
   expect(onSelectBeat.mock.calls).toEqual([[first], [second]]);
+});
+
+it('splits a score at a measure, names both sides, and merges without changing chords', async () => {
+  const user = userEvent.setup();
+  const initial: transcriptionProjects.Project = {
+    id: 'section-test',
+    name: '练习曲',
+    audioName: '练习曲.wav',
+    audioFingerprint: '4:00000000',
+    duration: 10,
+    speed: 1,
+    position: 0,
+    updatedAt: 0,
+    analysis: {
+      ...transcriptionProjects.EMPTY_BEAT_GRID,
+      mode: 'basic',
+      beats: Array.from({ length: 12 }, (_, index) => ({
+        id: index + 1,
+        time: index / 2,
+        chord: index === 4 ? 'Dm7' : '',
+      })),
+    },
+  };
+  function Workspace() {
+    const [project, setProject] = useState(initial);
+    return (
+      <SongWorkspace
+        song={{ project, audio: null }}
+        onUpdate={(_, changes) => setProject((previous) => ({ ...previous, ...changes }))}
+        sourcePending={false}
+        sourcePermission={false}
+        sourceError=""
+        onChooseAudio={vi.fn()}
+        onPermitAudio={vi.fn()}
+        playOnLoad={false}
+      />
+    );
+  }
+  render(<Workspace />);
+
+  const split = screen.getByRole('button', { name: '在第 2 小节前分段' });
+  expect(split.textContent).toBe('分段');
+  const secondMeasure = screen.getByRole('button', { name: '跳到第 2 小节' });
+  await user.click(secondMeasure);
+  expect(secondMeasure.parentElement?.getAttribute('data-current')).toBe('true');
+  act(() => split.focus());
+  await user.keyboard('{Enter}');
+  const splitMeasure = screen.getByRole('button', { name: '跳到第 2 小节' });
+  expect(document.activeElement).toBe(splitMeasure);
+  expect(screen.queryByRole('button', { name: '在第 2 小节前分段' })).toBeNull();
+  const first = screen.getByRole('textbox', { name: '第 1 小节的段落名称' });
+  const second = screen.getByRole('textbox', { name: '第 2–3 小节的段落名称' });
+  expect(first.closest('.transcription-section')?.contains(splitMeasure)).toBe(false);
+  expect(second.closest('.transcription-section')?.contains(splitMeasure)).toBe(true);
+  await user.type(first, '主歌{Enter}');
+  await user.type(second, '副歌');
+  await user.tab();
+  expect(first).toHaveProperty('value', '主歌');
+  expect(second).toHaveProperty('value', '副歌');
+  const navigation = within(screen.getByRole('navigation', { name: '段落导航' }));
+  expect(navigation.getByRole('button', { name: '主歌 第 1 小节' })).toBeTruthy();
+  expect(navigation.getByRole('button', { name: '副歌 第 2–3 小节' })).toBeTruthy();
+
+  await user.click(screen.getByRole('button', { name: '将第 2–3 小节与上一段合并' }));
+  expect(screen.queryByRole('navigation', { name: '段落导航' })).toBeNull();
+  expect(screen.getByRole('button', { name: '在第 2 小节前分段' })).toBeTruthy();
+  expect(screen.getByRole('textbox', { name: '第 1–3 小节的段落名称' })).toHaveProperty(
+    'value',
+    '主歌',
+  );
+  expect(screen.getByRole('textbox', { name: '第 2 小节第 1 拍和弦' })).toHaveProperty(
+    'value',
+    'Dm7',
+  );
+});
+
+it('jumps the score and playback to a section from the persistent navigation', async () => {
+  const user = userEvent.setup();
+  const onSeek = vi.fn();
+  const props = {
+    measures: [0.5, 2, 4].map((time, index) => ({
+      number: index + 1,
+      start: time,
+      beats: [{ id: index + 1, time, chord: '' }],
+    })),
+    sections: [
+      { time: 2, name: '' },
+      { time: 4, name: '尾奏' },
+    ],
+    selectedBeat: null,
+    activeBeat: null,
+    playing: false,
+    previewing: false,
+    onSelectBeat: vi.fn(),
+    onSeek,
+    onChord: vi.fn(),
+    onToggleSection: vi.fn(),
+    onRenameSection: vi.fn(),
+  };
+  const { container, rerender } = render(<ScoreGrid {...props} />);
+  const navigation = screen.getByRole('navigation', { name: '段落导航' });
+  const first = within(navigation).getByRole('button', { name: '第 1 段 第 1 小节' });
+  const second = within(navigation).getByRole('button', { name: '第 2 段 第 2 小节' });
+  const last = within(navigation).getByRole('button', { name: '尾奏 第 3 小节' });
+  const viewport = container.querySelector<HTMLElement>('.transcription-grid-scroll')!;
+  const section = container.querySelector('[data-section-start="2"]')!;
+  expect(viewport.contains(navigation)).toBe(false);
+  expect(first.getAttribute('aria-current')).toBe('location');
+  viewport.scrollTop = 40;
+  vi.spyOn(viewport, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 100, 300, 200));
+  vi.spyOn(section, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 260, 300, 100));
+
+  await user.click(last);
+  expect(viewport.scrollTop).toBe(200);
+  expect(onSeek).toHaveBeenCalledExactlyOnceWith(4);
+  expect(last.getAttribute('aria-current')).toBe('location');
+
+  rerender(<ScoreGrid {...props} activeBeat={2} playing />);
+  expect(second.getAttribute('aria-current')).toBe('location');
+  expect(last.hasAttribute('aria-current')).toBe(false);
+});
+
+it('keeps the playing measure below its sticky section title', () => {
+  const beat = { id: 1, time: 0.5, chord: '' };
+  const props = {
+    measures: [{ number: 1, start: beat.time, beats: [beat] }],
+    sections: [{ time: 0, name: '主歌' }],
+    selectedBeat: null,
+    activeBeat: beat.id,
+    previewing: false,
+    onSelectBeat: vi.fn(),
+    onSeek: vi.fn(),
+    onChord: vi.fn(),
+    onToggleSection: vi.fn(),
+    onRenameSection: vi.fn(),
+  };
+  const { container, rerender } = render(<ScoreGrid {...props} playing={false} />);
+  const viewport = container.querySelector<HTMLElement>('.transcription-grid-scroll')!;
+  const title = container.querySelector('.transcription-section-head')!;
+  const measure = container.querySelector('.transcription-measure')!;
+  viewport.scrollTop = 60;
+  vi.spyOn(viewport, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 100, 300, 200));
+  vi.spyOn(title, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 100, 300, 27));
+  vi.spyOn(measure, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 116, 300, 90));
+
+  rerender(<ScoreGrid {...props} playing />);
+  expect(viewport.scrollTop).toBe(41);
 });
 
 it('seeks by measure, uses Space for playback, and replaces the score only when applying a preview', async () => {

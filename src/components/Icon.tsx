@@ -4,6 +4,7 @@ const paths = {
   replace: ['M12 6h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-7', 'M3 12h13m-4-4 4 4-4 4'],
   close: ['m6 6 12 12M18 6 6 18'],
   trash: ['M4 7h16M9 7V4h6v3', 'M6 7l1 13h10l1-13M10 11v5m4-5v5'],
+  flag: ['M5 21V4m0 1h14l-3 4 3 4H5'],
   headphones: [
     'M4 13v-2a8 8 0 0 1 16 0v2M4 12h3v8H4a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2Zm16 0h-3v8h3a2 2 0 0 0 2-2v-4a2 2 0 0 0-2-2Z',
   ],

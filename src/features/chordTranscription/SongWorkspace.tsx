@@ -15,7 +15,7 @@ import {
 } from './score';
 import type { Beat, Meter, Score } from './score';
 import { ANALYSIS_LABELS, EMPTY_BEAT_GRID, SPEEDS } from './projects';
-import type { AnalysisMode, Project, Song } from './projects';
+import type { AnalysisMode, Project, Song, SongSection } from './projects';
 import { usePlayback } from './usePlayback';
 import { WaveformMarks } from './WaveformMarks';
 import { WaveformZoom } from './WaveformZoom';
@@ -30,6 +30,8 @@ interface SongWorkspaceProps {
   onPermitAudio: () => void;
   playOnLoad: boolean;
 }
+
+const NO_SECTIONS: SongSection[] = [];
 
 interface HalfTempoEdit {
   phase: BeatPhase;
@@ -82,7 +84,7 @@ export function SongWorkspace({
     setZoom,
   } = usePlayback(audio, project.position);
   const duration = mediaDuration || project.duration;
-  const { id, speed, analysis } = project;
+  const { id, speed, analysis, sections = NO_SECTIONS } = project;
   const grid = analysis ?? EMPTY_BEAT_GRID;
   const { beats, meter, downbeatIds, fixedMeasureGrouping } = grid;
   const analysisDone = analysis !== null;
@@ -150,6 +152,23 @@ export function SongWorkspace({
   );
   const activeBeat = available ? (displayBeats[beatIndexAt(displayBeats, time)]?.id ?? null) : null;
   const update = useCallback((changes: Partial<Project>) => onUpdate(id, changes), [id, onUpdate]);
+
+  function toggleSection(time: number) {
+    const next = sections.some((section) => section.time === time)
+      ? sections.filter((section) => section.time !== time)
+      : [...sections, { time, name: '' }].sort((a, b) => a.time - b.time);
+    update({ sections: next });
+  }
+
+  function renameSection(time: number, name: string) {
+    const current = sections.find((section) => section.time === time);
+    if ((current?.name ?? '') === name) return;
+    const next = current
+      ? sections.map((section) => (section === current ? { time, name } : section))
+      : [{ time, name }, ...sections];
+    update({ sections: next.filter((section) => section.time > 0 || section.name) });
+  }
+
   const updateGrid = useCallback(
     (changes: Partial<Score>) => {
       if (analysis) update({ analysis: { ...analysis, ...changes } });
@@ -644,6 +663,7 @@ export function SongWorkspace({
         {measures.length > 0 ? (
           <ScoreGrid
             measures={measures}
+            sections={sections}
             beatsPerMeasure={usesDetectedMeasures ? undefined : METERS[meter]}
             selectedBeat={displayBeats.some((beat) => beat.id === selectedId) ? selectedId : null}
             activeBeat={activeBeat}
@@ -652,6 +672,8 @@ export function SongWorkspace({
             onSelectBeat={selectBeat}
             onSeek={seek}
             onChord={setChord}
+            onToggleSection={toggleSection}
+            onRenameSection={renameSection}
           />
         ) : (
           <div className="transcription-score-empty">

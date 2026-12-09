@@ -167,6 +167,10 @@ describe('chord transcription project file', () => {
       downbeatIds: [beats[1].id],
       fixedMeasureGrouping: true,
     };
+    song.project.sections = [
+      { time: 0, name: '主歌' },
+      { time: beats[1].time, name: '副歌' },
+    ];
 
     const restored = await unpackProject(packProject(song));
     expect(restored.project.id).not.toBe(song.project.id);

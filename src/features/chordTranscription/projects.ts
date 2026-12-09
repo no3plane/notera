@@ -17,6 +17,11 @@ export const EMPTY_BEAT_GRID: Score = {
   meter: '4/4',
 };
 
+export interface SongSection {
+  time: number;
+  name: string;
+}
+
 export interface Project {
   id: string;
   name: string;
@@ -24,6 +29,7 @@ export interface Project {
   audioFingerprint: string;
   duration: number;
   analysis: Analysis | null;
+  sections?: SongSection[];
   speed: number;
   position: number;
   updatedAt: number;
@@ -172,6 +178,7 @@ function validProject(value: unknown): value is Project {
   ) {
     return false;
   }
+  if (p.sections !== undefined && !validSections(p.sections, p.duration)) return false;
   const { analysis } = p;
   return (
     analysis === null ||
@@ -179,6 +186,24 @@ function validProject(value: unknown): value is Project {
       Object.hasOwn(ANALYSIS_LABELS, analysis.mode) &&
       validBeatGrid(analysis, p.duration))
   );
+}
+
+function validSections(sections: SongSection[], duration: number): boolean {
+  if (!Array.isArray(sections)) return false;
+  let previous = -Infinity;
+  for (const section of sections) {
+    if (
+      !section ||
+      !Number.isFinite(section.time) ||
+      section.time < 0 ||
+      section.time >= duration ||
+      section.time <= previous ||
+      typeof section.name !== 'string'
+    )
+      return false;
+    previous = section.time;
+  }
+  return true;
 }
 
 function validBeatGrid(p: Score, duration: number): boolean {
