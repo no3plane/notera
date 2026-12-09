@@ -127,7 +127,6 @@ it('lists saved transcription projects and opens one only when selected', async 
     grids: {
       basic: {
         meter: '4/4',
-        firstBeat: null,
         beats: [
           { id: 1, time: 0.5, chord: 'Cmaj7' },
           { id: 2, time: 1, chord: 'iiø7' },
@@ -265,13 +264,11 @@ it('uses Space for playback and switches grids by changing only the active mode'
           grids: {
             basic: {
               meter: '4/4',
-              firstBeat: null,
               beats: [{ id: 1, time: 0.5, chord: 'Cmaj7' }],
               bpm: 120,
             },
             enhanced: {
               meter: '3/4',
-              firstBeat: null,
               beats: [{ id: 1, time: 0.75, chord: 'Am' }],
               bpm: 90,
             },

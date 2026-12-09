@@ -1,4 +1,4 @@
-import type { Beat, Score } from './score';
+import type { Beat } from './score';
 
 export type BeatPhase = 0 | 1;
 export type ChordDecision = number | 'remove';
@@ -16,18 +16,12 @@ export interface HalfTempoConflict {
 
 export interface HalfTempoPreviewData {
   beats: Beat[];
-  firstBeat: Score['firstBeat'];
   conflicts: HalfTempoConflict[];
   movedChords: Map<number, string>;
 }
 
-export function phaseForDownbeat(beats: Beat[], firstBeat: Score['firstBeat']): BeatPhase {
-  return beats.findIndex((beat) => beat.id === firstBeat) % 2 === 1 ? 1 : 0;
-}
-
 export function previewHalfTempo(
   beats: Beat[],
-  firstBeat: Score['firstBeat'],
   phase: BeatPhase,
   decisions: ReadonlyMap<number, ChordDecision>,
 ): HalfTempoPreviewData {
@@ -60,16 +54,10 @@ export function previewHalfTempo(
     conflicts.push({ beat, destinations, decision });
   });
 
-  const anchorIndex = beats.findIndex((beat) => beat.id === firstBeat);
-  const anchor =
-    anchorIndex >= 0 && anchorIndex % 2 !== phase
-      ? ((beats[anchorIndex + 1] ?? beats[anchorIndex - 1])?.id ?? null)
-      : firstBeat;
   return {
     beats: kept.map((beat) =>
       movedChords.has(beat.id) ? { ...beat, chord: movedChords.get(beat.id)! } : beat,
     ),
-    firstBeat: anchor,
     conflicts: conflicts.map((conflict) => ({
       ...conflict,
       destinations: conflict.destinations.filter(({ beat }) => {

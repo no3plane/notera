@@ -16,7 +16,6 @@ export const EMPTY_BEAT_GRID: BeatGrid = {
   beats: [],
   bpm: null,
   meter: '4/4',
-  firstBeat: null,
 };
 
 export interface Project {
@@ -103,7 +102,7 @@ function newId() {
   return Array.from(crypto.getRandomValues(new Uint32Array(4)), (n) => n.toString(16)).join('-');
 }
 
-const MAGIC = 'NOTERA2\n';
+const MAGIC = 'NOTERA3\n';
 const HEADER_LENGTH = MAGIC.length + 4;
 
 export function packProject({ audio, project }: Pick<Song, 'audio' | 'project'>): Blob {
@@ -214,7 +213,6 @@ function validBeatGrid(p: BeatGrid, duration: number): boolean {
     lastTime = beat.time;
   }
   return (
-    (p.firstBeat === null || ids.has(p.firstBeat)) &&
     (p.fixedMeasureGrouping === undefined || typeof p.fixedMeasureGrouping === 'boolean') &&
     (p.downbeatIds === undefined ||
       (Array.isArray(p.downbeatIds) &&
@@ -227,7 +225,7 @@ let database: Promise<IDBDatabase> | undefined;
 
 function openDatabase(): Promise<IDBDatabase> {
   return (database ??= new Promise<IDBDatabase>((resolve, reject) => {
-    const request = indexedDB.open('notera-projects', 1);
+    const request = indexedDB.open('notera-projects-v3', 1);
     request.onupgradeneeded = () => {
       const db = request.result;
       db.createObjectStore('projects', { keyPath: 'id' });

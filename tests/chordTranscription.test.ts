@@ -16,7 +16,6 @@ import {
   unpackProject,
 } from '../src/features/chordTranscription/projects';
 import {
-  phaseForDownbeat,
   previewHalfTempo,
   restoreHalfTempoBeats,
 } from '../src/features/chordTranscription/halfTempo';
@@ -60,7 +59,7 @@ describe('chord transcription score', () => {
     beats[4].chord = 'G/B';
     const downbeatIds = snapDownbeats(beats, [0.52, 1.98, 2.02, 4.02]);
     expect(downbeatIds).toEqual([beats[1].id, beats[4].id, beats[8].id]);
-    const score = { beats, downbeatIds, firstBeat: downbeatIds[0], meter: '4/4' } as const;
+    const score = { beats, downbeatIds, meter: '4/4' } as const;
     const detected = measuresFor(score, 5);
     expect(
       detected.map(({ number, start, end, beats }) => [number, start, end, beats.length]),
@@ -73,13 +72,13 @@ describe('chord transcription score', () => {
     expect(detected[2].beats[0].chord).toBe('G/B');
     expect(
       measuresFor({ ...score, fixedMeasureGrouping: true }, 5).map(({ start }) => start),
-    ).toEqual([0.1, 0.5, 2.5, 4.5]);
+    ).toEqual([0.1, 2, 4]);
   });
 
   it('keeps every chord when removing all explicit downbeats', () => {
     const beats = detectedBeats([0.2, 0.7, 1.2], 2);
     beats[1].chord = 'Am';
-    const score = { beats, firstBeat: null, meter: '4/4' } as const;
+    const score = { beats, meter: '4/4' } as const;
     const unmarked = measuresFor({ ...score, downbeatIds: [] }, 2);
     expect(unmarked).toEqual([{ number: 0, start: 0.2, end: 2, beats }]);
     const marked = measuresFor({ ...score, downbeatIds: [beats[1].id] }, 2);
@@ -90,29 +89,25 @@ describe('chord transcription score', () => {
   it('preserves non-uniform timestamps and written chords when regrouping measures', () => {
     const beats = detectedBeats([0.1, 0.7, 1.32, 1.82, 2.39, 2.9, 3.45], 4);
     beats[3].chord = 'G/B';
-    const regrouped = measuresFor({ beats, firstBeat: beats[2].id, meter: '3/4' }, 4);
+    const regrouped = measuresFor({ beats, meter: '3/4' }, 4);
     expect(regrouped.map((measure) => [measure.number, measure.start, measure.end])).toEqual([
-      [0, 0.1, 1.32],
-      [1, 1.32, 2.9],
-      [2, 2.9, 4],
+      [1, 0.1, 1.82],
+      [2, 1.82, 3.45],
+      [3, 3.45, 4],
     ]);
-    expect(regrouped[1].beats[1]).toEqual(beats[3]);
+    expect(regrouped[1].beats[0]).toEqual(beats[3]);
     expect(beatIndexAt(beats, 0.09)).toBe(-1);
     expect(beats[beatIndexAt(beats, 1.84)]).toEqual(beats[3]);
   });
 });
 
 describe('half-tempo calibration', () => {
-  it('previews both phases using the existing uneven timestamps and keeps the downbeat by default', () => {
+  it('previews both phases using the existing uneven timestamps', () => {
     const beats = detectedBeats([0.12, 0.4, 0.71, 0.98, 1.32, 1.62, 1.94], 3);
-    const anchor = beats[3].id;
-    expect(phaseForDownbeat(beats, anchor)).toBe(1);
-    const anchored = previewHalfTempo(beats, anchor, 1, new Map());
-    const alternative = previewHalfTempo(beats, anchor, 0, new Map());
-    expect(anchored.beats).toEqual([beats[1], beats[3], beats[5]]);
-    expect(anchored.firstBeat).toBe(anchor);
-    expect(alternative.beats).toEqual([beats[0], beats[2], beats[4], beats[6]]);
-    expect(alternative.firstBeat).toBe(beats[4].id);
+    const odd = previewHalfTempo(beats, 1, new Map());
+    const even = previewHalfTempo(beats, 0, new Map());
+    expect(odd.beats).toEqual([beats[1], beats[3], beats[5]]);
+    expect(even.beats).toEqual([beats[0], beats[2], beats[4], beats[6]]);
   });
 
   it('requires individual decisions, reserves blank destinations, and restores moved notes on undo', () => {
@@ -127,7 +122,7 @@ describe('half-tempo calibration', () => {
       [ii, shared],
       [dm, 'remove'],
     ]);
-    const conflict = previewHalfTempo(beats, null, 0, choices);
+    const conflict = previewHalfTempo(beats, 0, choices);
     expect(conflict.conflicts.map(({ decision }) => decision)).toEqual([
       shared,
       undefined,
@@ -136,7 +131,7 @@ describe('half-tempo calibration', () => {
     expect(conflict.conflicts[1].destinations).toEqual([]);
 
     choices.set(cm, early);
-    const resolved = previewHalfTempo(beats, null, 0, choices);
+    const resolved = previewHalfTempo(beats, 0, choices);
     expect(resolved.conflicts.map(({ decision }) => decision)).toEqual([early, shared, 'remove']);
     expect(resolved.beats.map(({ id, chord }) => [id, chord])).toEqual([
       [early, 'Cmaj7'],
@@ -165,7 +160,6 @@ describe('chord transcription project file', () => {
     song.project.grids.basic = {
       ...EMPTY_BEAT_GRID,
       beats,
-      firstBeat: beats[1].id,
       downbeatIds: [beats[1].id],
       fixedMeasureGrouping: true,
     };
@@ -191,7 +185,6 @@ describe('chord transcription project file', () => {
       enhanced: {
         meter: '3/4',
         bpm: 120,
-        firstBeat: 1,
         downbeatIds: [1],
         beats: [{ id: 1, time: 0.5, chord: 'Am' }],
       },

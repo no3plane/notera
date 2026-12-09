@@ -9,7 +9,6 @@ export interface Beat {
 
 export interface Score {
   meter: Meter;
-  firstBeat: number | null;
   beats: Beat[];
   downbeatIds?: number[];
   fixedMeasureGrouping?: boolean;
@@ -30,24 +29,18 @@ export interface TimeRange {
 export const MIN_BEAT_GAP = 0.03;
 
 export function measuresFor(score: Score, duration: number): Measure[] {
-  const { beats, meter, firstBeat } = score;
+  const { beats, meter } = score;
   if (!beats.length) return [];
   if (!score.fixedMeasureGrouping && score.downbeatIds !== undefined) {
     const boundaries = new Set(score.downbeatIds);
     const starts = beats.flatMap((beat, index) => (boundaries.has(beat.id) ? [index] : []));
     if (!starts.length) return [{ number: 0, start: beats[0].time, end: duration, beats }];
-    const firstFullMeasure = starts[0];
-    const anchor = Math.max(
-      0,
-      starts.findIndex((index) => beats[index].id === firstBeat),
-    );
-    if (firstFullMeasure > 0) starts.unshift(0);
-    const hasPickup = firstFullMeasure > 0;
+    const hasPickup = starts[0] > 0;
+    if (hasPickup) starts.unshift(0);
     return starts.map((start, index) => {
       const end = starts[index + 1] ?? beats.length;
-      const relative = index - Number(hasPickup) - anchor;
       return {
-        number: hasPickup && index === 0 ? 0 : relative + Number(relative >= 0),
+        number: index + Number(!hasPickup),
         start: beats[start].time,
         end: beats[end]?.time ?? duration,
         beats: beats.slice(start, end),
@@ -55,23 +48,14 @@ export function measuresFor(score: Score, duration: number): Measure[] {
     });
   }
   const size = METERS[meter];
-  const anchor = Math.max(
-    0,
-    beats.findIndex((beat) => beat.id === firstBeat),
-  );
-  const pickup = anchor % size;
   const measures: Measure[] = [];
-  for (let i = 0; i < beats.length;) {
-    const next = i + (i === 0 && pickup ? pickup : size);
-    const number =
-      i === 0 && pickup ? 0 : i < anchor ? (i - anchor) / size : (i - anchor) / size + 1;
+  for (let i = 0; i < beats.length; i += size) {
     measures.push({
-      number,
+      number: measures.length + 1,
       start: beats[i].time,
-      end: beats[next]?.time ?? duration,
-      beats: beats.slice(i, next),
+      end: beats[i + size]?.time ?? duration,
+      beats: beats.slice(i, i + size),
     });
-    i = next;
   }
   return measures;
 }
@@ -128,5 +112,5 @@ export function formatTime(seconds: number): string {
 }
 
 export function measureName(number: number): string {
-  return number === 0 ? '弱起' : number < 0 ? `前置小节 ${-number}` : `第 ${number} 小节`;
+  return number === 0 ? '弱起' : `第 ${number} 小节`;
 }
