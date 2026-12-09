@@ -6,26 +6,24 @@ import type { Beat, Measure } from './score';
 interface ScoreGridProps {
   measures: Measure[];
   beatsPerMeasure?: number;
-  selection: readonly [number, number] | null;
   selectedBeat: number | null;
   activeBeat: number | null;
   playing: boolean;
   previewing: boolean;
   onSelectBeat: (beat: Beat) => void;
-  onSelectMeasure: (index: number, extend: boolean) => void;
+  onSeek: (time: number) => void;
   onChord: (id: number, chord: string) => void;
 }
 
 export const ScoreGrid = memo(function ScoreGrid({
   measures,
   beatsPerMeasure,
-  selection,
   selectedBeat,
   activeBeat,
   playing,
   previewing,
   onSelectBeat,
-  onSelectMeasure,
+  onSeek,
   onChord,
 }: ScoreGridProps) {
   const grid = useRef<HTMLDivElement>(null);
@@ -63,22 +61,16 @@ export const ScoreGrid = memo(function ScoreGrid({
   return (
     <div className="transcription-grid-scroll">
       <div className="transcription-grid" ref={grid}>
-        {measures.map((measure, measureIndex) => {
-          const inRange = selection && measureIndex >= selection[0] && measureIndex <= selection[1];
+        {measures.map((measure) => {
           const label = measureName(measure.number);
           return (
-            <div
-              key={measure.beats[0].id}
-              className="transcription-measure"
-              data-in-range={inRange || undefined}
-            >
+            <div key={measure.beats[0].id} className="transcription-measure">
               <div
                 className="transcription-measure-head"
                 role="button"
                 tabIndex={0}
-                aria-label={`选择${label}`}
-                aria-pressed={Boolean(inRange)}
-                onClick={(event) => onSelectMeasure(measureIndex, event.shiftKey)}
+                aria-label={`跳到${label}`}
+                onClick={() => onSeek(measure.start)}
               >
                 <span>小节 {measure.number}</span>
                 <time title={`${measure.start.toFixed(3)} 秒`}>{formatTime(measure.start)}</time>

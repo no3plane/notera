@@ -190,15 +190,14 @@ it('seeks when pressing a beat while focusing only selects the input text', asyn
   const second = { id: 2, time: 1, chord: 'Dm7' };
   render(
     <ScoreGrid
-      measures={[{ number: 1, start: 0.5, end: 1.5, beats: [first, second] }]}
+      measures={[{ number: 1, start: 0.5, beats: [first, second] }]}
       beatsPerMeasure={2}
-      selection={null}
       selectedBeat={first.id}
       activeBeat={second.id}
       playing
       previewing={false}
       onSelectBeat={onSelectBeat}
-      onSelectMeasure={vi.fn()}
+      onSeek={vi.fn()}
       onChord={vi.fn()}
     />,
   );
@@ -226,7 +225,7 @@ it('seeks when pressing a beat while focusing only selects the input text', asyn
   expect(onSelectBeat.mock.calls).toEqual([[first], [second]]);
 });
 
-it('uses Space for playback and switches grids by changing only the active mode', async () => {
+it('seeks by measure without selecting a range, uses Space for playback, and switches grids', async () => {
   const user = userEvent.setup();
   const seek = vi.fn();
   const toggle = vi.fn();
@@ -238,15 +237,11 @@ it('uses Space for playback and switches grids by changing only the active mode'
     wrapper: null,
     time: 0,
     playing: false,
-    looping: false,
     loadError: '',
     playError: '',
     commitPosition: 0,
     seek,
     toggle,
-    startLoop: vi.fn(),
-    stopLoop: vi.fn(),
-    syncLoop: vi.fn(),
     setSpeed: vi.fn(),
     setZoom: vi.fn(),
   });
@@ -263,8 +258,12 @@ it('uses Space for playback and switches grids by changing only the active mode'
           analysisMode: 'basic',
           grids: {
             basic: {
-              meter: '4/4',
-              beats: [{ id: 1, time: 0.5, chord: 'Cmaj7' }],
+              meter: '2/4',
+              beats: [
+                { id: 1, time: 0.5, chord: 'Cmaj7' },
+                { id: 2, time: 1, chord: '' },
+                { id: 3, time: 1.5, chord: '' },
+              ],
               bpm: 120,
             },
             enhanced: {
@@ -288,10 +287,9 @@ it('uses Space for playback and switches grids by changing only the active mode'
     />,
   );
 
-  const heading = screen.getByRole('button', { name: '选择第 1 小节' });
+  const heading = screen.getByRole('button', { name: '跳到第 1 小节' });
   await user.click(heading);
   expect(document.activeElement).toBe(heading);
-  expect(heading.getAttribute('aria-pressed')).toBe('true');
   expect(seek.mock.calls).toEqual([[0.5]]);
   expect(toggle).not.toHaveBeenCalled();
 
@@ -303,11 +301,26 @@ it('uses Space for playback and switches grids by changing only the active mode'
   expect(seek.mock.calls).toEqual([[0.5]]);
   expect(toggle).toHaveBeenCalledTimes(2);
 
+  const nextHeading = screen.getByRole('button', { name: '跳到第 2 小节' });
+  await user.keyboard('{Shift>}');
+  await user.click(nextHeading);
+  await user.keyboard('{/Shift}');
+  expect(seek.mock.calls).toEqual([[0.5], [1.5]]);
+  expect(screen.queryByRole('button', { name: /扩选|循环所选/ })).toBeNull();
+
   const calibration = screen.getByRole('button', { name: '校准节拍' });
   act(() => calibration.focus());
   await user.keyboard(' ');
   expect(calibration.getAttribute('aria-expanded')).toBe('true');
   expect(toggle).toHaveBeenCalledTimes(2);
+
+  await user.click(screen.getByRole('button', { name: '节拍减半' }));
+  const preview = screen.getByRole('region', { name: /节拍减半预览/ });
+  expect(within(preview).queryByRole('button', { name: '试听两小节' })).toBeNull();
+  await user.click(screen.getByRole('button', { name: '播放' }));
+  expect(toggle).toHaveBeenCalledTimes(3);
+  await user.click(within(preview).getByRole('button', { name: '取消' }));
+
   await user.click(screen.getByRole('button', { name: '切换到增强分析' }));
   expect(onUpdate).toHaveBeenLastCalledWith('measure-shortcut', { analysisMode: 'enhanced' });
 });

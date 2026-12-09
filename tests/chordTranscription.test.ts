@@ -60,28 +60,26 @@ describe('chord transcription score', () => {
     const downbeatIds = snapDownbeats(beats, [0.52, 1.98, 2.02, 4.02]);
     expect(downbeatIds).toEqual([beats[1].id, beats[4].id, beats[8].id]);
     const score = { beats, downbeatIds, meter: '4/4' } as const;
-    const detected = measuresFor(score, 5);
-    expect(
-      detected.map(({ number, start, end, beats }) => [number, start, end, beats.length]),
-    ).toEqual([
-      [1, 0.1, 0.5, 1],
-      [2, 0.5, 2, 3],
-      [3, 2, 4, 4],
-      [4, 4, 5, 2],
+    const detected = measuresFor(score);
+    expect(detected.map(({ number, start, beats }) => [number, start, beats.length])).toEqual([
+      [1, 0.1, 1],
+      [2, 0.5, 3],
+      [3, 2, 4],
+      [4, 4, 2],
     ]);
     expect(detected[2].beats[0].chord).toBe('G/B');
-    expect(
-      measuresFor({ ...score, fixedMeasureGrouping: true }, 5).map(({ start }) => start),
-    ).toEqual([0.1, 2, 4]);
+    expect(measuresFor({ ...score, fixedMeasureGrouping: true }).map(({ start }) => start)).toEqual(
+      [0.1, 2, 4],
+    );
   });
 
   it('keeps every chord when removing all explicit downbeats', () => {
     const beats = detectedBeats([0.2, 0.7, 1.2], 2);
     beats[1].chord = 'Am';
     const score = { beats, meter: '4/4' } as const;
-    const unmarked = measuresFor({ ...score, downbeatIds: [] }, 2);
-    expect(unmarked).toEqual([{ number: 1, start: 0.2, end: 2, beats }]);
-    const marked = measuresFor({ ...score, downbeatIds: [beats[1].id] }, 2);
+    const unmarked = measuresFor({ ...score, downbeatIds: [] });
+    expect(unmarked).toEqual([{ number: 1, start: 0.2, beats }]);
+    const marked = measuresFor({ ...score, downbeatIds: [beats[1].id] });
     expect(marked.map(({ number, start }) => [number, start])).toEqual([
       [1, 0.2],
       [2, 0.7],
@@ -92,11 +90,13 @@ describe('chord transcription score', () => {
   it('preserves non-uniform timestamps and written chords when regrouping measures', () => {
     const beats = detectedBeats([0.1, 0.7, 1.32, 1.82, 2.39, 2.9, 3.45], 4);
     beats[3].chord = 'G/B';
-    const regrouped = measuresFor({ beats, meter: '3/4' }, 4);
-    expect(regrouped.map((measure) => [measure.number, measure.start, measure.end])).toEqual([
-      [1, 0.1, 1.82],
-      [2, 1.82, 3.45],
-      [3, 3.45, 4],
+    const regrouped = measuresFor({ beats, meter: '3/4' });
+    expect(
+      regrouped.map((measure) => [measure.number, measure.start, measure.beats.length]),
+    ).toEqual([
+      [1, 0.1, 3],
+      [2, 1.82, 3],
+      [3, 3.45, 1],
     ]);
     expect(regrouped[1].beats[0]).toEqual(beats[3]);
     expect(beatIndexAt(beats, 0.09)).toBe(-1);

@@ -9,8 +9,6 @@ import {
   beatIndexAt,
   detectedBeats,
   formatTime,
-  measureIndexAt,
-  measureName,
   measuresFor,
   METERS,
   snapDownbeats,
@@ -32,12 +30,9 @@ interface SongWorkspaceProps {
   playOnLoad: boolean;
 }
 
-type MeasureSelection = readonly [number, number] | null;
-
 interface HalfTempoEdit {
   phase: BeatPhase;
   decisions: Map<number, ChordDecision>;
-  previousSelection: MeasureSelection;
 }
 
 interface HalfTempoUndo {
@@ -64,15 +59,11 @@ export function SongWorkspace({
     wrapper,
     time,
     playing,
-    looping,
     loadError,
     playError,
     commitPosition,
     seek,
     toggle,
-    startLoop,
-    stopLoop,
-    syncLoop,
     setSpeed,
     setZoom,
   } = usePlayback(audio, project.position);
@@ -84,8 +75,6 @@ export function SongWorkspace({
   const alternateGrid = grids[otherMode];
   const analysisDone = grids.basic !== undefined;
   const [selectedId, setSelectedId] = useState<number | null>(null);
-  const [measureIds, setMeasureIds] = useState<MeasureSelection>(null);
-  const [extend, setExtend] = useState(false);
   const [calibrating, setCalibrating] = useState(false);
   const [halfTempo, setHalfTempo] = useState<HalfTempoEdit | null>(null);
   const [halfUndo, setHalfUndo] = useState<HalfTempoUndo | null>(null);
@@ -145,15 +134,12 @@ export function SongWorkspace({
   const displayBpm = enhancedPreview?.bpm ?? (halfDraft ? halfBpm : bpm);
   const measures = useMemo(
     () =>
-      measuresFor(
-        {
-          beats: displayBeats,
-          meter,
-          downbeatIds: usesDetectedMeasures ? displayDownbeatIds : undefined,
-        },
-        duration,
-      ),
-    [displayBeats, meter, displayDownbeatIds, usesDetectedMeasures, duration],
+      measuresFor({
+        beats: displayBeats,
+        meter,
+        downbeatIds: usesDetectedMeasures ? displayDownbeatIds : undefined,
+      }),
+    [displayBeats, meter, displayDownbeatIds, usesDetectedMeasures],
   );
   const activeBeat = available ? (displayBeats[beatIndexAt(displayBeats, time)]?.id ?? null) : null;
   const update = useCallback((changes: Partial<Project>) => onUpdate(id, changes), [id, onUpdate]);
@@ -162,34 +148,6 @@ export function SongWorkspace({
       update({ grids: { ...grids, [analysisMode]: { ...grid, ...changes } } }),
     [update, grids, analysisMode, grid],
   );
-
-  const selection = useMemo(() => {
-    if (!measureIds) return null;
-    const [anchor, end] = measureIds.map((id) => {
-      const index = measures.findIndex((measure) => measure.beats.some((beat) => beat.id === id));
-      if (index !== -1 || !halfDraft) return index;
-      const source = beats.find((beat) => beat.id === id);
-      if (!source || !measures.length) return -1;
-      const before = measureIndexAt(measures, source.time);
-      const after = measures[before + 1];
-      return after && after.start - source.time < source.time - measures[before].start
-        ? before + 1
-        : before;
-    });
-    if (anchor < 0 || end < 0) return null;
-    return [Math.min(anchor, end), Math.max(anchor, end)] as const;
-  }, [measureIds, measures, halfDraft, beats]);
-  const loopRange = useMemo(() => {
-    if (!selection) return null;
-    const start = measures[selection[0]].start;
-    const end = measures[selection[1]].end;
-    return end > start ? { start, end } : null;
-  }, [measures, selection]);
-  const selectionLabel =
-    selection &&
-    (selection[0] === selection[1]
-      ? measureName(measures[selection[0]].number)
-      : `${measureName(measures[selection[0]].number)} – ${measureName(measures[selection[1]].number)}`);
 
   useEffect(() => {
     if (!available || initialized.current) return;
@@ -236,8 +194,6 @@ export function SongWorkspace({
     update({ position: Math.max(0, Math.min(commitPosition, duration)) });
   }, [commitPosition, available, duration, update]);
 
-  useEffect(() => syncLoop(loopRange), [loopRange, syncLoop]);
-
   useEffect(() => {
     if (!available) return;
     function onKeyDown(event: KeyboardEvent) {
@@ -283,20 +239,6 @@ export function SongWorkspace({
     [beats, enhancedScores, halfTempo, updateGrid],
   );
 
-  const selectMeasure = useCallback(
-    (index: number, shifted: boolean) => {
-      const beat = measures[index].beats[0];
-      if ((extend || shifted) && measureIds) {
-        setMeasureIds([measureIds[0], beat.id]);
-      } else {
-        setMeasureIds([beat.id, beat.id]);
-        if (!looping) seek(beat.time);
-      }
-      setExtend(false);
-    },
-    [extend, looping, measureIds, measures, seek],
-  );
-
   async function startEnhancedAnalysis() {
     if (!decoded || detecting || alternateGrid || enhancedRequest.current || enhancedScores) return;
     const controller = new AbortController();
@@ -308,8 +250,6 @@ export function SongWorkspace({
         setEnhancedStatus('正在本机分析节拍…'),
       );
       if (controller.signal.aborted) return;
-      stopLoop();
-      setMeasureIds(null);
       setSelectedId(null);
       setBeatThreshold(50);
       setDownbeatThreshold(50);
@@ -325,8 +265,6 @@ export function SongWorkspace({
   }
 
   function dismissEnhancedPreview() {
-    stopLoop();
-    setMeasureIds(null);
     setSelectedId(null);
     setEnhancedScores(null);
     setEnhancedStatus('');
@@ -338,14 +276,13 @@ export function SongWorkspace({
       ...(enhanced && { grids: { ...grids, enhanced } }),
     });
     dismissEnhancedPreview();
-    setExtend(false);
     setHalfUndo(null);
     setCalibrating(false);
     setNotice(`已切换到「${ANALYSIS_LABELS[otherMode]}」。`);
   }
 
   function toggleCalibration() {
-    if (halfTempo) cancelHalfTempo();
+    setHalfTempo(null);
     setCalibrating(!calibrating);
     setNotice('');
   }
@@ -363,8 +300,6 @@ export function SongWorkspace({
     if (selectedIsDownbeat) next.delete(selectedBeat.id);
     else next.add(selectedBeat.id);
     const ordered = beats.filter((beat) => next.has(beat.id)).map((beat) => beat.id);
-    stopLoop();
-    setMeasureIds(null);
     setHalfUndo(null);
     updateGrid({
       downbeatIds: ordered,
@@ -383,10 +318,7 @@ export function SongWorkspace({
 
     const remainingBeats = beats.filter((beat) => beat.id !== selectedBeat.id);
     const remainingDownbeats = currentDownbeatIds.filter((id) => id !== selectedBeat.id);
-    stopLoop();
     setSelectedId(null);
-    setMeasureIds(null);
-    setExtend(false);
     setHalfUndo(null);
     updateGrid({
       beats: remainingBeats,
@@ -400,26 +332,8 @@ export function SongWorkspace({
     setHalfTempo({
       phase: 0,
       decisions: new Map(),
-      previousSelection: measureIds,
     });
     setNotice('');
-  }
-
-  function cancelHalfTempo() {
-    if (!halfTempo) return;
-    setMeasureIds(halfTempo.previousSelection);
-    stopLoop();
-    setHalfTempo(null);
-  }
-
-  function listenToHalfTempo() {
-    if (!measures.length) return;
-    const start = selection?.[0] ?? measureIndexAt(measures, time);
-    const first = measures[start];
-    const last = measures[Math.min(start + 1, measures.length - 1)];
-    setMeasureIds([first.beats[0].id, last.beats[0].id]);
-    setExtend(false);
-    startLoop({ start: first.start, end: last.end });
   }
 
   function setChordDecision(id: number, decision: ChordDecision | undefined) {
@@ -436,9 +350,6 @@ export function SongWorkspace({
     if (!halfDraft || halfDraft.conflicts.some(({ decision }) => decision === undefined)) return;
     setHalfUndo({ beats, bpm, downbeatIds, movedChords: halfDraft.movedChords });
     setHalfTempo(null);
-    setMeasureIds(
-      selection ? [measures[selection[0]].beats[0].id, measures[selection[1]].beats[0].id] : null,
-    );
     if (!halfDraft.beats.some((beat) => beat.id === selectedId)) setSelectedId(null);
     updateGrid({
       beats: halfDraft.beats,
@@ -449,8 +360,6 @@ export function SongWorkspace({
 
   function undoHalfTempo() {
     if (!halfUndo) return;
-    stopLoop();
-    setMeasureIds(null);
     setHalfUndo(null);
     updateGrid({
       beats: restoreHalfTempoBeats(halfUndo.beats, beats, halfUndo.movedChords),
@@ -521,8 +430,6 @@ export function SongWorkspace({
             }
             onChange={(event) => {
               const value = event.target.value;
-              stopLoop();
-              setMeasureIds(null);
               if (value === 'detected') updateGrid({ fixedMeasureGrouping: false });
               else
                 updateGrid({
@@ -575,7 +482,6 @@ export function SongWorkspace({
             wrapper={wrapper}
             duration={duration}
             measures={measures}
-            loop={looping ? loopRange : null}
             conflicts={halfDraft?.conflicts}
           />
         </div>
@@ -588,46 +494,21 @@ export function SongWorkspace({
 
       <section className="transcription-score" aria-label="和弦谱">
         <div className="transcription-score-head">
-          <div>
-            <h2>和弦谱</h2>
-            {selectionLabel || available ? (
-              <p>
-                {selectionLabel ? `已选 ${selectionLabel}` : '点小节标题选段，按住 Shift 扩选。'}
-              </p>
-            ) : null}
-          </div>
-          <div className="transcription-actions">
-            <button
-              type="button"
-              disabled={!selection}
-              aria-pressed={extend}
-              onClick={() => setExtend(!extend)}
-            >
-              扩选
-            </button>
-            <button
-              type="button"
-              disabled={!loopRange || !available}
-              aria-pressed={looping}
-              onClick={() => (looping ? stopLoop() : loopRange && startLoop(loopRange))}
-            >
-              {looping ? '停止循环' : '循环所选'}
-            </button>
-            <button
-              type="button"
-              disabled={
-                !available ||
-                detecting ||
-                !beats.length ||
-                Boolean(enhancedScores) ||
-                Boolean(enhancedRequest.current)
-              }
-              aria-expanded={calibrating}
-              onClick={toggleCalibration}
-            >
-              校准节拍
-            </button>
-          </div>
+          <h2>和弦谱</h2>
+          <button
+            type="button"
+            disabled={
+              !available ||
+              detecting ||
+              !beats.length ||
+              Boolean(enhancedScores) ||
+              Boolean(enhancedRequest.current)
+            }
+            aria-expanded={calibrating}
+            onClick={toggleCalibration}
+          >
+            校准节拍
+          </button>
         </div>
         {available &&
           calibrating &&
@@ -638,10 +519,9 @@ export function SongWorkspace({
               onAlternative={() =>
                 setHalfTempo((draft) => draft && { ...draft, phase: draft.phase === 0 ? 1 : 0 })
               }
-              onListen={listenToHalfTempo}
               onDecision={setChordDecision}
               onSeek={seek}
-              onCancel={cancelHalfTempo}
+              onCancel={() => setHalfTempo(null)}
               onApply={applyHalfTempo}
             />
           ) : (
@@ -684,8 +564,6 @@ export function SongWorkspace({
                       step={5}
                       value={value}
                       onChange={(event) => {
-                        stopLoop();
-                        setMeasureIds(null);
                         setSelectedId(null);
                         setValue(Number(event.target.value));
                       }}
@@ -696,8 +574,6 @@ export function SongWorkspace({
                   type="button"
                   disabled={beatThreshold === 50 && downbeatThreshold === 50}
                   onClick={() => {
-                    stopLoop();
-                    setMeasureIds(null);
                     setSelectedId(null);
                     setBeatThreshold(50);
                     setDownbeatThreshold(50);
@@ -774,13 +650,12 @@ export function SongWorkspace({
           <ScoreGrid
             measures={measures}
             beatsPerMeasure={usesDetectedMeasures ? undefined : METERS[meter]}
-            selection={selection}
             selectedBeat={displayBeats.some((beat) => beat.id === selectedId) ? selectedId : null}
             activeBeat={activeBeat}
             playing={playing}
             previewing={Boolean(halfDraft || enhancedScores || enhancedRequest.current)}
             onSelectBeat={selectBeat}
-            onSelectMeasure={selectMeasure}
+            onSeek={seek}
             onChord={setChord}
           />
         ) : (

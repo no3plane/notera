@@ -17,18 +17,12 @@ export interface Score {
 export interface Measure {
   number: number;
   start: number;
-  end: number;
   beats: Beat[];
-}
-
-export interface TimeRange {
-  start: number;
-  end: number;
 }
 
 export const MIN_BEAT_GAP = 0.03;
 
-export function measuresFor(score: Score, duration: number): Measure[] {
+export function measuresFor(score: Score): Measure[] {
   const { beats, meter } = score;
   if (!beats.length) return [];
   if (!score.fixedMeasureGrouping && score.downbeatIds !== undefined) {
@@ -41,7 +35,6 @@ export function measuresFor(score: Score, duration: number): Measure[] {
       return {
         number: index + 1,
         start: beats[start].time,
-        end: beats[end]?.time ?? duration,
         beats: beats.slice(start, end),
       };
     });
@@ -52,7 +45,6 @@ export function measuresFor(score: Score, duration: number): Measure[] {
     measures.push({
       number: measures.length + 1,
       start: beats[i].time,
-      end: beats[i + size]?.time ?? duration,
       beats: beats.slice(i, i + size),
     });
   }
@@ -82,11 +74,6 @@ export function snapDownbeats(beats: Beat[], times: number[]): number[] {
     if (closest) ids.add(closest.id);
   }
   return beats.filter((beat) => ids.has(beat.id)).map((beat) => beat.id);
-}
-
-export function measureIndexAt(measures: Measure[], time: number): number {
-  const index = measures.findIndex((measure) => time < measure.end);
-  return index < 0 ? measures.length - 1 : index;
 }
 
 export function detectedBeats(times: number[], duration: number): Beat[] {

@@ -45,7 +45,6 @@
   outline: none;
 }
 
-.transcription button[aria-pressed='true'],
 .transcription button[aria-expanded='true'] {
   color: var(--transcription-accent);
   border-color: #a8bfb0;
@@ -400,7 +399,6 @@
   font-weight: 650;
 }
 
-.transcription-score-head p,
 .transcription-score .transcription-keys {
   margin-top: 4px;
   color: var(--transcription-muted);
@@ -430,10 +428,6 @@
   border-radius: 6px;
 }
 
-.transcription-measure[data-in-range] {
-  border-color: #9db6a4;
-}
-
 .transcription-measure-head {
   display: flex;
   width: 100%;
@@ -452,11 +446,6 @@
 .transcription-measure-head:focus-visible {
   outline: 2px solid var(--transcription-accent);
   outline-offset: -2px;
-}
-
-.transcription-measure-head[aria-pressed='true'] {
-  background: #e8f0e9;
-  color: var(--transcription-accent);
 }
 
 .transcription-measure-head time {

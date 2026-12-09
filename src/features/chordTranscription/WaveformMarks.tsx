@@ -2,13 +2,12 @@ import { memo } from 'react';
 import { createPortal } from 'react-dom';
 import type { CSSProperties } from 'react';
 import type { HalfTempoConflict } from './halfTempo';
-import type { Measure, TimeRange } from './score';
+import type { Measure } from './score';
 
 interface WaveformMarksProps {
   wrapper: HTMLElement | null;
   duration: number;
   measures: Measure[];
-  loop: TimeRange | null;
   conflicts?: HalfTempoConflict[];
 }
 
@@ -24,23 +23,11 @@ export const WaveformMarks = memo(function WaveformMarks({
   wrapper,
   duration,
   measures,
-  loop,
   conflicts,
 }: WaveformMarksProps) {
   if (!wrapper || !duration) return null;
   return createPortal(
     <div style={overlay} aria-hidden="true">
-      {loop && (
-        <i
-          style={{
-            position: 'absolute',
-            insetBlock: 0,
-            background: 'rgba(57, 116, 84, .10)',
-            left: `${(loop.start / duration) * 100}%`,
-            width: `${((loop.end - loop.start) / duration) * 100}%`,
-          }}
-        />
-      )}
       {measures.flatMap((measure) =>
         measure.beats.map((beat, index) => (
           <i
