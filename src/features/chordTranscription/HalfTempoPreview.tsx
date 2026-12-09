@@ -4,7 +4,6 @@ import type { ChordDecision, HalfTempoPreviewData } from './halfTempo';
 interface HalfTempoPreviewProps {
   draft: HalfTempoPreviewData;
   displayChange: string;
-  movedDownbeatTime?: number;
   onAlternative: () => void;
   onListen: () => void;
   onDecision: (id: number, decision: ChordDecision | undefined) => void;
@@ -16,7 +15,6 @@ interface HalfTempoPreviewProps {
 export function HalfTempoPreview({
   draft,
   displayChange,
-  movedDownbeatTime,
   onAlternative,
   onListen,
   onDecision,
@@ -39,9 +37,6 @@ export function HalfTempoPreview({
         节拍减半预览 <span>{displayChange}</span>
       </h3>
       <p>保留的这组拍点从 {beats[0].time.toFixed(3)} 秒开始。试听时跟着高亮数拍。</p>
-      {movedDownbeatTime !== undefined && (
-        <p>第 1 小节首拍将随这一组移到 {movedDownbeatTime.toFixed(3)} 秒。</p>
-      )}
       <div className="transcription-calibration-row">
         <button type="button" onClick={onListen}>
           试听两小节

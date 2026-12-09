@@ -80,7 +80,7 @@ export const ScoreGrid = memo(function ScoreGrid({
                 aria-pressed={Boolean(inRange)}
                 onClick={(event) => onSelectMeasure(measureIndex, event.shiftKey)}
               >
-                <span>{measure.number > 0 ? `小节 ${measure.number}` : label}</span>
+                <span>小节 {measure.number}</span>
                 <time title={`${measure.start.toFixed(3)} 秒`}>{formatTime(measure.start)}</time>
               </div>
               <div

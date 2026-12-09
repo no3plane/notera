@@ -64,10 +64,10 @@ describe('chord transcription score', () => {
     expect(
       detected.map(({ number, start, end, beats }) => [number, start, end, beats.length]),
     ).toEqual([
-      [0, 0.1, 0.5, 1],
-      [1, 0.5, 2, 3],
-      [2, 2, 4, 4],
-      [3, 4, 5, 2],
+      [1, 0.1, 0.5, 1],
+      [2, 0.5, 2, 3],
+      [3, 2, 4, 4],
+      [4, 4, 5, 2],
     ]);
     expect(detected[2].beats[0].chord).toBe('G/B');
     expect(
@@ -80,9 +80,12 @@ describe('chord transcription score', () => {
     beats[1].chord = 'Am';
     const score = { beats, meter: '4/4' } as const;
     const unmarked = measuresFor({ ...score, downbeatIds: [] }, 2);
-    expect(unmarked).toEqual([{ number: 0, start: 0.2, end: 2, beats }]);
+    expect(unmarked).toEqual([{ number: 1, start: 0.2, end: 2, beats }]);
     const marked = measuresFor({ ...score, downbeatIds: [beats[1].id] }, 2);
-    expect(marked.map((measure) => measure.start)).toEqual([0.2, 0.7]);
+    expect(marked.map(({ number, start }) => [number, start])).toEqual([
+      [1, 0.2],
+      [2, 0.7],
+    ]);
     expect(marked[1].beats[0].chord).toBe('Am');
   });
 

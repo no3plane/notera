@@ -33,14 +33,13 @@ export function measuresFor(score: Score, duration: number): Measure[] {
   if (!beats.length) return [];
   if (!score.fixedMeasureGrouping && score.downbeatIds !== undefined) {
     const boundaries = new Set(score.downbeatIds);
-    const starts = beats.flatMap((beat, index) => (boundaries.has(beat.id) ? [index] : []));
-    if (!starts.length) return [{ number: 0, start: beats[0].time, end: duration, beats }];
-    const hasPickup = starts[0] > 0;
-    if (hasPickup) starts.unshift(0);
+    const starts = beats.flatMap((beat, index) =>
+      index === 0 || boundaries.has(beat.id) ? [index] : [],
+    );
     return starts.map((start, index) => {
       const end = starts[index + 1] ?? beats.length;
       return {
-        number: index + Number(!hasPickup),
+        number: index + 1,
         start: beats[start].time,
         end: beats[end]?.time ?? duration,
         beats: beats.slice(start, end),
@@ -112,5 +111,5 @@ export function formatTime(seconds: number): string {
 }
 
 export function measureName(number: number): string {
-  return number === 0 ? '弱起' : `第 ${number} 小节`;
+  return `第 ${number} 小节`;
 }

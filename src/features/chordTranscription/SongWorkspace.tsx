@@ -351,20 +351,14 @@ export function SongWorkspace({
   }
 
   const currentDownbeatIds = usesDetectedMeasures
-    ? (displayDownbeatIds ?? [])
-    : measures.filter((measure) => measure.number !== 0).map((measure) => measure.beats[0].id);
-  const selectedIsDownbeat = selectedBeat !== null && currentDownbeatIds.includes(selectedBeat.id);
-
-  const originalDownbeat =
-    halfDraft && usesDetectedMeasures
-      ? beats.find((beat) => downbeatIds?.includes(beat.id))
-      : undefined;
-  const previewDownbeat = originalDownbeat && measures.find(({ number }) => number === 1)?.beats[0];
-  const movedDownbeatTime =
-    previewDownbeat?.id !== originalDownbeat?.id ? previewDownbeat?.time : undefined;
+    ? (displayDownbeatIds ?? []).filter((id) => id !== beats[0]?.id)
+    : measures.slice(1).map((measure) => measure.beats[0].id);
+  const selectedIsFirstBeat = selectedBeat !== null && selectedBeat.id === beats[0]?.id;
+  const selectedIsDownbeat =
+    selectedIsFirstBeat || (selectedBeat !== null && currentDownbeatIds.includes(selectedBeat.id));
 
   function toggleSelectedDownbeat() {
-    if (!selectedBeat) return;
+    if (!selectedBeat || selectedIsFirstBeat) return;
     const next = new Set(currentDownbeatIds);
     if (selectedIsDownbeat) next.delete(selectedBeat.id);
     else next.add(selectedBeat.id);
@@ -403,10 +397,8 @@ export function SongWorkspace({
   }
 
   function beginHalfTempo() {
-    const firstDownbeat = measures.find(({ number }) => number === 1)?.beats[0];
-    const downbeatIndex = beats.findIndex((beat) => beat.id === firstDownbeat?.id);
     setHalfTempo({
-      phase: downbeatIndex % 2 === 1 ? 1 : 0,
+      phase: 0,
       decisions: new Map(),
       previousSelection: measureIds,
     });
@@ -643,7 +635,6 @@ export function SongWorkspace({
             <HalfTempoPreview
               draft={halfDraft}
               displayChange={bpmChange}
-              movedDownbeatTime={movedDownbeatTime}
               onAlternative={() =>
                 setHalfTempo((draft) => draft && { ...draft, phase: draft.phase === 0 ? 1 : 0 })
               }
@@ -659,7 +650,11 @@ export function SongWorkspace({
                 <button type="button" disabled={beats.length < 2} onClick={beginHalfTempo}>
                   节拍减半
                 </button>
-                <button type="button" disabled={!selectedBeat} onClick={toggleSelectedDownbeat}>
+                <button
+                  type="button"
+                  disabled={!selectedBeat || selectedIsFirstBeat}
+                  onClick={toggleSelectedDownbeat}
+                >
                   {selectedIsDownbeat ? '取消该拍的重拍' : '设该拍为重拍'}
                 </button>
                 <button type="button" disabled={!selectedBeat} onClick={deleteSelectedBeat}>
