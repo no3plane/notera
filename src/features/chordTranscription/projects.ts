@@ -2,17 +2,38 @@ import { METERS, MIN_BEAT_GAP } from './score';
 import type { Beat, Score } from './score';
 import type { AudioFileHandle } from './localAudio';
 
-export interface Project extends Score {
+export const ANALYSIS_LABELS = {
+  basic: '基础分析',
+  enhanced: '增强分析',
+} as const;
+export type AnalysisMode = keyof typeof ANALYSIS_LABELS;
+
+export interface BeatGrid extends Score {
+  bpm: number | null;
+}
+
+export const EMPTY_BEAT_GRID: BeatGrid = {
+  beats: [],
+  bpm: null,
+  meter: '4/4',
+  firstBeat: null,
+};
+
+export interface Project {
   id: string;
   name: string;
   audioName: string;
   audioFingerprint: string;
   duration: number;
-  bpm: number | null;
-  analysisDone: boolean;
+  analysisMode: AnalysisMode;
+  grids: Partial<Record<AnalysisMode, BeatGrid>>;
   speed: number;
   position: number;
   updatedAt: number;
+}
+
+export function otherAnalysisMode(mode: AnalysisMode): AnalysisMode {
+  return mode === 'basic' ? 'enhanced' : 'basic';
 }
 
 export interface Song {
@@ -36,11 +57,8 @@ export async function newSong(file: File): Promise<Song> {
       audioName: file.name,
       audioFingerprint: await fingerprintAudio(file),
       duration: 0,
-      bpm: null,
-      analysisDone: false,
-      meter: '4/4',
-      firstBeat: null,
-      beats: [],
+      analysisMode: 'basic',
+      grids: {},
       speed: 1,
       position: 0,
       updatedAt: Date.now(),
@@ -85,7 +103,7 @@ function newId() {
   return Array.from(crypto.getRandomValues(new Uint32Array(4)), (n) => n.toString(16)).join('-');
 }
 
-const MAGIC = 'NOTERA1\n';
+const MAGIC = 'NOTERA2\n';
 const HEADER_LENGTH = MAGIC.length + 4;
 
 export function packProject({ audio, project }: Pick<Song, 'audio' | 'project'>): Blob {
@@ -116,7 +134,7 @@ export async function unpackProject(file: Blob): Promise<Song> {
   } catch {
     throw invalid();
   }
-  if (!data || !validProject(data.project)) throw invalid();
+  if (!data || !validProject(data.project) || data.project.duration === 0) throw invalid();
   if (audioStart === file.size ? data.audioType !== null : typeof data.audioType !== 'string') {
     throw invalid();
   }
@@ -148,18 +166,35 @@ function validProject(value: unknown): value is Project {
     typeof p.audioName !== 'string' ||
     !isAudioFingerprint(p.audioFingerprint) ||
     !Number.isFinite(p.duration) ||
-    p.duration <= 0 ||
-    !Object.hasOwn(METERS, p.meter) ||
+    p.duration < 0 ||
     !SPEEDS.includes(p.speed) ||
     !Number.isFinite(p.position) ||
     p.position < 0 ||
     p.position > p.duration ||
-    typeof p.analysisDone !== 'boolean' ||
-    (p.bpm !== null && (!Number.isFinite(p.bpm) || p.bpm <= 0)) ||
-    !Array.isArray(p.beats)
+    !Object.hasOwn(ANALYSIS_LABELS, p.analysisMode) ||
+    !p.grids ||
+    typeof p.grids !== 'object' ||
+    Array.isArray(p.grids)
   ) {
     return false;
   }
+  const { basic, enhanced } = p.grids;
+  return (
+    (basic === undefined || validBeatGrid(basic, p.duration)) &&
+    (enhanced === undefined || (basic !== undefined && validBeatGrid(enhanced, p.duration))) &&
+    (p.analysisMode === 'basic' || enhanced !== undefined)
+  );
+}
+
+function validBeatGrid(p: BeatGrid, duration: number): boolean {
+  if (
+    !p ||
+    typeof p !== 'object' ||
+    !Object.hasOwn(METERS, p.meter) ||
+    (p.bpm !== null && (!Number.isFinite(p.bpm) || p.bpm <= 0)) ||
+    !Array.isArray(p.beats)
+  )
+    return false;
   const ids = new Set<number>();
   let lastTime = -Infinity;
   for (const beat of p.beats as Beat[]) {
@@ -170,7 +205,7 @@ function validProject(value: unknown): value is Project {
       ids.has(beat.id) ||
       !Number.isFinite(beat.time) ||
       beat.time < 0 ||
-      beat.time >= p.duration ||
+      beat.time >= duration ||
       beat.time - lastTime < MIN_BEAT_GAP ||
       typeof beat.chord !== 'string'
     )
@@ -178,20 +213,25 @@ function validProject(value: unknown): value is Project {
     ids.add(beat.id);
     lastTime = beat.time;
   }
-  return p.firstBeat === null || ids.has(p.firstBeat);
+  return (
+    (p.firstBeat === null || ids.has(p.firstBeat)) &&
+    (p.fixedMeasureGrouping === undefined || typeof p.fixedMeasureGrouping === 'boolean') &&
+    (p.downbeatIds === undefined ||
+      (Array.isArray(p.downbeatIds) &&
+        new Set(p.downbeatIds).size === p.downbeatIds.length &&
+        p.downbeatIds.every((id) => ids.has(id))))
+  );
 }
 
 let database: Promise<IDBDatabase> | undefined;
 
 function openDatabase(): Promise<IDBDatabase> {
   return (database ??= new Promise<IDBDatabase>((resolve, reject) => {
-    const request = indexedDB.open('notera-transcription', 3);
+    const request = indexedDB.open('notera-projects', 1);
     request.onupgradeneeded = () => {
       const db = request.result;
-      if (!db.objectStoreNames.contains('projects')) {
-        db.createObjectStore('projects', { keyPath: 'id' });
-      }
-      if (!db.objectStoreNames.contains('audioHandles')) db.createObjectStore('audioHandles');
+      db.createObjectStore('projects', { keyPath: 'id' });
+      db.createObjectStore('audioHandles');
     };
     request.onsuccess = () => {
       const db = request.result;
@@ -224,7 +264,6 @@ export async function listProjects(): Promise<ProjectEntry[]> {
   ]);
   const remembered = new Set(handleKeys);
   return projects
-    .filter((project) => isAudioFingerprint(project.audioFingerprint))
     .sort((a, b) => b.updatedAt - a.updatedAt)
     .map((project) => ({
       project,
@@ -239,7 +278,7 @@ export async function loadSong(id: string): Promise<Song> {
     read<Project | undefined>(transaction.objectStore('projects').get(id)),
     read<AudioFileHandle | undefined>(transaction.objectStore('audioHandles').get(id)),
   ]);
-  if (!project || !isAudioFingerprint(project.audioFingerprint)) {
+  if (!project) {
     throw new Error('无法读取此工程。');
   }
   return { project, audio: null, audioHandle };
@@ -284,11 +323,9 @@ export function saveAudioHandle(id: string, handle: AudioFileHandle) {
   });
 }
 
-export async function deleteProject(id: string) {
-  const db = await openDatabase();
-  const stores = ['projects', 'audioHandles'];
-  if (db.objectStoreNames.contains('audio')) stores.push('audio');
-  await writeStores(stores, (transaction) => {
-    for (const store of stores) transaction.objectStore(store).delete(id);
+export function deleteProject(id: string) {
+  return writeStores(['projects', 'audioHandles'], (transaction) => {
+    transaction.objectStore('projects').delete(id);
+    transaction.objectStore('audioHandles').delete(id);
   });
 }

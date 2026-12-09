@@ -5,7 +5,7 @@ import type { Beat, Measure } from './score';
 
 interface ScoreGridProps {
   measures: Measure[];
-  beatsPerMeasure: number;
+  beatsPerMeasure?: number;
   selection: readonly [number, number] | null;
   selectedBeat: number | null;
   activeBeat: number | null;
@@ -85,7 +85,12 @@ export const ScoreGrid = memo(function ScoreGrid({
               </div>
               <div
                 className="transcription-beats"
-                style={{ gridTemplateColumns: `repeat(${beatsPerMeasure}, minmax(0, 1fr))` }}
+                style={{
+                  gridTemplateColumns:
+                    beatsPerMeasure === undefined
+                      ? 'repeat(auto-fit, minmax(46px, 1fr))'
+                      : `repeat(${beatsPerMeasure}, minmax(0, 1fr))`,
+                }}
               >
                 {measure.beats.map((beat, index) => (
                   <label

@@ -8,3 +8,9 @@ declare module 'music-tempo' {
     beats: number[];
   }
 }
+
+declare module 'music-tempo/src/FFT.js' {
+  export default class FFT {
+    static getSpectrum(real: Float64Array, imaginary: Float64Array): void;
+  }
+}

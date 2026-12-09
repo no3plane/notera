@@ -11,6 +11,8 @@ export interface Score {
   meter: Meter;
   firstBeat: number | null;
   beats: Beat[];
+  downbeatIds?: number[];
+  fixedMeasureGrouping?: boolean;
 }
 
 export interface Measure {
@@ -30,6 +32,28 @@ export const MIN_BEAT_GAP = 0.03;
 export function measuresFor(score: Score, duration: number): Measure[] {
   const { beats, meter, firstBeat } = score;
   if (!beats.length) return [];
+  if (!score.fixedMeasureGrouping && score.downbeatIds !== undefined) {
+    const boundaries = new Set(score.downbeatIds);
+    const starts = beats.flatMap((beat, index) => (boundaries.has(beat.id) ? [index] : []));
+    if (!starts.length) return [{ number: 0, start: beats[0].time, end: duration, beats }];
+    const firstFullMeasure = starts[0];
+    const anchor = Math.max(
+      0,
+      starts.findIndex((index) => beats[index].id === firstBeat),
+    );
+    if (firstFullMeasure > 0) starts.unshift(0);
+    const hasPickup = firstFullMeasure > 0;
+    return starts.map((start, index) => {
+      const end = starts[index + 1] ?? beats.length;
+      const relative = index - Number(hasPickup) - anchor;
+      return {
+        number: hasPickup && index === 0 ? 0 : relative + Number(relative >= 0),
+        start: beats[start].time,
+        end: beats[end]?.time ?? duration,
+        beats: beats.slice(start, end),
+      };
+    });
+  }
   const size = METERS[meter];
   const anchor = Math.max(
     0,
@@ -61,6 +85,20 @@ export function beatIndexAt(beats: Beat[], time: number): number {
     else high = middle;
   }
   return low - 1;
+}
+
+export function snapDownbeats(beats: Beat[], times: number[]): number[] {
+  if (!beats.length) return [];
+  const ids = new Set<number>();
+  for (const time of times) {
+    if (!Number.isFinite(time)) continue;
+    const index = beatIndexAt(beats, time);
+    const before = beats[index];
+    const after = beats[index + 1];
+    const closest = after && (!before || after.time - time < time - before.time) ? after : before;
+    if (closest) ids.add(closest.id);
+  }
+  return beats.filter((beat) => ids.has(beat.id)).map((beat) => beat.id);
 }
 
 export function measureIndexAt(measures: Measure[], time: number): number {

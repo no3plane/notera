@@ -123,14 +123,18 @@ it('lists saved transcription projects and opens one only when selected', async 
     audioName: '练习曲.mp3',
     audioFingerprint: '12:87654321',
     duration: 3,
-    meter: '4/4',
-    firstBeat: null,
-    beats: [
-      { id: 1, time: 0.5, chord: 'Cmaj7' },
-      { id: 2, time: 1, chord: 'iiø7' },
-    ],
-    bpm: 120,
-    analysisDone: true,
+    analysisMode: 'basic',
+    grids: {
+      basic: {
+        meter: '4/4',
+        firstBeat: null,
+        beats: [
+          { id: 1, time: 0.5, chord: 'Cmaj7' },
+          { id: 2, time: 1, chord: 'iiø7' },
+        ],
+        bpm: 120,
+      },
+    },
     speed: 1,
     position: 0.5,
     updatedAt: 1000,
@@ -223,10 +227,11 @@ it('seeks when pressing a beat while focusing only selects the input text', asyn
   expect(onSelectBeat.mock.calls).toEqual([[first], [second]]);
 });
 
-it('uses Space to toggle playback after clicking a measure heading', async () => {
+it('uses Space for playback and switches grids by changing only the active mode', async () => {
   const user = userEvent.setup();
   const seek = vi.fn();
   const toggle = vi.fn();
+  const onUpdate = vi.fn();
   vi.spyOn(transcriptionPlayback, 'usePlayback').mockReturnValue({
     container: { current: null },
     decoded: {} as AudioBuffer,
@@ -256,17 +261,27 @@ it('uses Space to toggle playback after clicking a measure heading', async () =>
           audioName: '练习曲.mp3',
           audioFingerprint: '12:87654321',
           duration: 3,
-          meter: '4/4',
-          firstBeat: null,
-          beats: [{ id: 1, time: 0.5, chord: 'Cmaj7' }],
-          bpm: 120,
-          analysisDone: true,
+          analysisMode: 'basic',
+          grids: {
+            basic: {
+              meter: '4/4',
+              firstBeat: null,
+              beats: [{ id: 1, time: 0.5, chord: 'Cmaj7' }],
+              bpm: 120,
+            },
+            enhanced: {
+              meter: '3/4',
+              firstBeat: null,
+              beats: [{ id: 1, time: 0.75, chord: 'Am' }],
+              bpm: 90,
+            },
+          },
           speed: 1,
           position: 0,
           updatedAt: 1000,
         },
       }}
-      onUpdate={vi.fn()}
+      onUpdate={onUpdate}
       sourcePending={false}
       sourcePermission={false}
       sourceError=""
@@ -296,6 +311,8 @@ it('uses Space to toggle playback after clicking a measure heading', async () =>
   await user.keyboard(' ');
   expect(calibration.getAttribute('aria-expanded')).toBe('true');
   expect(toggle).toHaveBeenCalledTimes(2);
+  await user.click(screen.getByRole('button', { name: '切换到增强分析' }));
+  expect(onUpdate).toHaveBeenLastCalledWith('measure-shortcut', { analysisMode: 'enhanced' });
 });
 
 it('shares changed keys and voicings between reference, recall and connections', () => {

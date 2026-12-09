@@ -1,8 +1,16 @@
 // @vitest-environment node
+import { beatPeakTimes } from '../src/features/chordTranscription/beatAnalysis';
+import { beatThisWindows } from '../src/features/chordTranscription/beatThisWindows';
 import { describe, expect, it } from 'vitest';
-import { beatIndexAt, detectedBeats, measuresFor } from '../src/features/chordTranscription/score';
+import {
+  beatIndexAt,
+  detectedBeats,
+  measuresFor,
+  snapDownbeats,
+} from '../src/features/chordTranscription/score';
 import {
   attachAudio,
+  EMPTY_BEAT_GRID,
   newSong,
   packProject,
   unpackProject,
@@ -14,7 +22,71 @@ import {
 } from '../src/features/chordTranscription/halfTempo';
 import type { ChordDecision } from '../src/features/chordTranscription/halfTempo';
 
+it('reuses model scores to include weaker peaks or apply a stricter beat threshold', () => {
+  const scores = new Float32Array(24).fill(-5);
+  scores[2] = -1;
+  scores[10] = 0.4;
+  scores[11] = 0.3;
+  scores[19] = 2;
+
+  expect(beatPeakTimes(scores, 20)).toEqual([0.04, 0.2, 0.38]);
+  expect(beatPeakTimes(scores)).toEqual([0.2, 0.38]);
+  expect(beatPeakTimes(scores, 75)).toEqual([0.38]);
+  expect(beatPeakTimes(scores, 90)).toEqual([]);
+});
+
+it('matches the reference for tied adjacent peaks and keeps distinct peaks two frames apart', () => {
+  const scores = new Float32Array(16).fill(-5);
+  for (const frame of [2, 3, 8, 10]) scores[frame] = 2;
+  expect(beatPeakTimes(scores)).toEqual([0.05, 0.16, 0.2]);
+});
+
+it('pads short tracks, trims ordinary seams and keeps earlier predictions at the shifted tail', () => {
+  expect([...beatThisWindows(1000)]).toEqual([{ inputStart: -6, outputStart: 0, outputEnd: 1000 }]);
+  expect([...beatThisWindows(2976)]).toEqual([
+    { inputStart: -6, outputStart: 0, outputEnd: 1488 },
+    { inputStart: 1482, outputStart: 1488, outputEnd: 2976 },
+  ]);
+  expect([...beatThisWindows(3000)]).toEqual([
+    { inputStart: -6, outputStart: 0, outputEnd: 1488 },
+    { inputStart: 1482, outputStart: 1488, outputEnd: 2976 },
+    { inputStart: 1506, outputStart: 2976, outputEnd: 3000 },
+  ]);
+});
+
 describe('chord transcription score', () => {
+  it('uses every detected boundary for mixed-length measures and retains the fixed option', () => {
+    const beats = detectedBeats([0.1, 0.5, 1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5], 5);
+    beats[4].chord = 'G/B';
+    const downbeatIds = snapDownbeats(beats, [0.52, 1.98, 2.02, 4.02]);
+    expect(downbeatIds).toEqual([beats[1].id, beats[4].id, beats[8].id]);
+    const score = { beats, downbeatIds, firstBeat: downbeatIds[0], meter: '4/4' } as const;
+    const detected = measuresFor(score, 5);
+    expect(
+      detected.map(({ number, start, end, beats }) => [number, start, end, beats.length]),
+    ).toEqual([
+      [0, 0.1, 0.5, 1],
+      [1, 0.5, 2, 3],
+      [2, 2, 4, 4],
+      [3, 4, 5, 2],
+    ]);
+    expect(detected[2].beats[0].chord).toBe('G/B');
+    expect(
+      measuresFor({ ...score, fixedMeasureGrouping: true }, 5).map(({ start }) => start),
+    ).toEqual([0.1, 0.5, 2.5, 4.5]);
+  });
+
+  it('keeps every chord when removing all explicit downbeats', () => {
+    const beats = detectedBeats([0.2, 0.7, 1.2], 2);
+    beats[1].chord = 'Am';
+    const score = { beats, firstBeat: null, meter: '4/4' } as const;
+    const unmarked = measuresFor({ ...score, downbeatIds: [] }, 2);
+    expect(unmarked).toEqual([{ number: 0, start: 0.2, end: 2, beats }]);
+    const marked = measuresFor({ ...score, downbeatIds: [beats[1].id] }, 2);
+    expect(marked.map((measure) => measure.start)).toEqual([0.2, 0.7]);
+    expect(marked[1].beats[0].chord).toBe('Am');
+  });
+
   it('preserves non-uniform timestamps and written chords when regrouping measures', () => {
     const beats = detectedBeats([0.1, 0.7, 1.32, 1.82, 2.39, 2.9, 3.45], 4);
     beats[3].chord = 'G/B';
@@ -88,10 +160,15 @@ describe('chord transcription project file', () => {
     const file = new File([new Uint8Array([23, 25, 227, 0])], '听写.mp3', { type: 'audio/mpeg' });
     const song = await newSong(file);
     song.project.duration = 2;
-    song.project.analysisDone = true;
-    song.project.beats = detectedBeats([0.35, 0.99], 2);
-    song.project.beats[1].chord = 'iiø7';
-    song.project.firstBeat = song.project.beats[1].id;
+    const beats = detectedBeats([0.35, 0.99], 2);
+    beats[1].chord = 'iiø7';
+    song.project.grids.basic = {
+      ...EMPTY_BEAT_GRID,
+      beats,
+      firstBeat: beats[1].id,
+      downbeatIds: [beats[1].id],
+      fixedMeasureGrouping: true,
+    };
 
     const restored = await unpackProject(packProject(song));
     expect(restored.project.id).not.toBe(song.project.id);
@@ -105,12 +182,41 @@ describe('chord transcription project file', () => {
     await expect(unpackProject(packProject(song).slice(0, 15))).rejects.toThrow('无法读取此工程');
   });
 
+  it('round trips named analysis grids with separate chords and the active choice', async () => {
+    const song = await newSong(new File(['audio'], 'test.wav'));
+    song.project.duration = 3;
+    song.project.analysisMode = 'enhanced';
+    song.project.grids = {
+      basic: { ...EMPTY_BEAT_GRID, beats: [{ id: 1, time: 0.25, chord: 'Cmaj7' }] },
+      enhanced: {
+        meter: '3/4',
+        bpm: 120,
+        firstBeat: 1,
+        downbeatIds: [1],
+        beats: [{ id: 1, time: 0.5, chord: 'Am' }],
+      },
+    };
+    const { project } = await unpackProject(packProject(song));
+    expect(project.analysisMode).toBe('enhanced');
+    expect(project.grids).toEqual(song.project.grids);
+    await expect(
+      unpackProject(
+        packProject({
+          ...song,
+          project: { ...project, grids: { basic: project.grids.basic } },
+        }),
+      ),
+    ).rejects.toThrow('无法读取此工程');
+  });
+
   it('relinks a score-only project to matching bytes without replacing the saved transcription', async () => {
     const file = new File([new Uint8Array([23, 25, 227, 0])], '原录音.mp3', { type: 'audio/mpeg' });
     const song = await newSong(file);
     song.project.duration = 2;
-    song.project.analysisDone = true;
-    song.project.beats = [{ id: 1, time: 0.25, chord: 'Cmaj7' }];
+    song.project.grids.basic = {
+      ...EMPTY_BEAT_GRID,
+      beats: [{ id: 1, time: 0.25, chord: 'Cmaj7' }],
+    };
     const score = await unpackProject(packProject({ ...song, audio: null }));
     expect(score.audio).toBeNull();
     expect(score.project.audioName).toBe(file.name);
