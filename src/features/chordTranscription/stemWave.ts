@@ -3,7 +3,7 @@ type Track = { left: Float32Array; right: Float32Array };
 export const stems = ['bass', 'other', 'drums', 'vocals'] as const;
 export type Stem = (typeof stems)[number];
 
-// One four-channel transport keeps the mono stems sample-aligned during seeks and slow playback.
+// One four-channel transport keeps the mono stems sample-aligned during seeks.
 export function stemWave(tracks: Record<Stem, Track>) {
   const stride = stems.length * 2;
   const size = tracks.bass.left.length * stride;

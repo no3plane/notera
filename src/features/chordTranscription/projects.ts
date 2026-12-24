@@ -30,7 +30,6 @@ export interface Project {
   duration: number;
   analysis: Analysis | null;
   sections?: SongSection[];
-  speed: number;
   position: number;
   updatedAt: number;
 }
@@ -46,8 +45,6 @@ export interface ProjectEntry {
   remembersFile: boolean;
 }
 
-export const SPEEDS = [0.5, 0.65, 0.75, 0.85, 1, 1.15, 1.25, 1.5];
-
 export async function newSong(file: File): Promise<Song> {
   return {
     project: {
@@ -57,7 +54,6 @@ export async function newSong(file: File): Promise<Song> {
       audioFingerprint: await fingerprintAudio(file),
       duration: 0,
       analysis: null,
-      speed: 1,
       position: 0,
       updatedAt: Date.now(),
     },
@@ -171,7 +167,6 @@ function validProject(value: unknown): value is Project {
     !isAudioFingerprint(p.audioFingerprint) ||
     !Number.isFinite(p.duration) ||
     p.duration < 0 ||
-    !SPEEDS.includes(p.speed) ||
     !Number.isFinite(p.position) ||
     p.position < 0 ||
     p.position > p.duration

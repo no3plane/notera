@@ -1,3 +1,4 @@
+import { ModelHint } from './ModelHint';
 import type { MixerControls } from './useStemMixer';
 import { defaultMix, level, type Listening, type Mix } from './listening';
 import { stems, type Stem } from './stemWave';
@@ -31,20 +32,29 @@ export function StemMixer({
             separation.phase === 'ready' ? adjust({ ...listening, mode: 'mix' }) : separate()
           }
         >
-          四轨混音
+          分轨
         </button>
+        {listening.mode === 'mix' && (
+          <button
+            type="button"
+            className="listen-reset"
+            onClick={() => adjust({ ...listening, mix: defaultMix })}
+          >
+            重置
+          </button>
+        )}
         {separation.phase === 'processing' && (
           <button type="button" className="listen-separate" onClick={cancelSeparation}>
             取消分离
           </button>
         )}
+        {separation.phase === 'idle' ? (
+          <ModelHint kind="stem" />
+        ) : (
+          separation.message && <p aria-live="polite">{separation.message}</p>
+        )}
       </div>
       {listening.mode === 'mix' && <Strips listening={listening} adjust={adjust} />}
-      {separation.phase !== 'ready' && (
-        <p aria-live="polite">
-          {separation.message || '首次点「四轨混音」需下载约 181 MB 模型，歌曲在本机分离。'}
-        </p>
-      )}
     </section>
   );
 }
@@ -61,7 +71,7 @@ function Strips({
     adjust({ ...listening, mix: { ...mix, [id]: { ...mix[id], ...patch } } });
   }
   return (
-    <section className="stem-mixer" aria-label="四轨混音台">
+    <section className="stem-mixer" aria-label="分轨音量">
       {stems.map((id) => {
         const name = names[id];
         const strip = mix[id];
@@ -98,12 +108,6 @@ function Strips({
           </div>
         );
       })}
-      <div className="stem-footer">
-        <small>{stems.some((key) => level(mix, key)) ? '正在使用混音' : '当前混音无声'}</small>
-        <button type="button" onClick={() => adjust({ ...listening, mix: defaultMix })}>
-          重置四轨
-        </button>
-      </div>
     </section>
   );
 }

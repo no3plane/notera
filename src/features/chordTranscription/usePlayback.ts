@@ -1,27 +1,25 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import WaveSurfer from 'wavesurfer.js';
 import { useStemMixer } from './useStemMixer';
 
 export function usePlayback(audio: Blob | null, position: number) {
-  const container = useRef<HTMLDivElement>(null);
   const start = useRef(position);
-  const wave = useRef<WaveSurfer | null>(null);
+  const media = useRef<HTMLAudioElement | null>(null);
   const [decoded, setDecoded] = useState<AudioBuffer | null>(null);
-  const [wrapper, setWrapper] = useState<HTMLElement | null>(null);
   const [time, setTime] = useState(position);
   const [duration, setDuration] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [loadError, setLoadError] = useState('');
   const [playError, setPlayError] = useState('');
   const [commitPosition, setCommitPosition] = useState(position);
-  const { wake, controls } = useStemMixer(audio, wave, setPlayError);
+  const { wake, controls } = useStemMixer(audio, media, setPlayError);
 
   const startPlaying = useCallback(
-    (player: WaveSurfer) => {
+    (player: HTMLAudioElement) => {
       wake();
       setPlayError('');
-      void player.play().catch(() => {
-        if (wave.current === player) setPlayError('无法播放音频，请再点击一次播放。');
+      void player.play().catch((error) => {
+        if (media.current === player && error.name !== 'AbortError')
+          setPlayError('无法播放音频，请再点击一次播放。');
       });
     },
     [wake],
@@ -32,118 +30,88 @@ export function usePlayback(audio: Blob | null, position: number) {
   }, [position]);
 
   useEffect(() => {
-    if (!audio || !container.current) return;
     setDecoded(null);
-    setWrapper(null);
     setDuration(0);
     setPlaying(false);
     setLoadError('');
     setPlayError('');
-    const compact = window.matchMedia('(max-width: 560px)');
-    const waveformHeight = () => (compact.matches ? 68 : 96);
-    const player = WaveSurfer.create({
-      container: container.current,
-      height: waveformHeight(),
-      waveColor: '#98aaa0',
-      progressColor: '#397454',
-      cursorColor: '#244d38',
-      cursorWidth: 2,
-      barWidth: 2,
-      barGap: 1,
-      barRadius: 1,
-      sampleRate: 22050,
-      dragToSeek: true,
-      autoCenter: false,
-    });
-    const resizeWaveform = () => player.setOptions({ height: waveformHeight() });
-    compact.addEventListener('change', resizeWaveform);
-    wave.current = player;
-    const unsubscribe = [
-      player.on('timeupdate', (current) => {
-        setTime((previous) => (Math.abs(previous - current) < 0.028 ? previous : current));
-      }),
-      player.on('interaction', (current) => {
-        setTime(current);
-        setCommitPosition(current);
-      }),
-      player.on('play', () => setPlaying(true)),
-      player.on('pause', () => {
-        setPlaying(false);
-        setCommitPosition(player.getCurrentTime());
-      }),
-      player.on('finish', () => {
-        setTime(player.getDuration());
-        setCommitPosition(0);
-      }),
-      player.on('error', () => {
-        setLoadError('无法读取音频，请换一个浏览器支持的音频文件。');
-      }),
-    ];
-    void player
-      .loadBlob(audio)
-      .then(() => {
-        if (wave.current !== player) return;
-        const buffer = player.getDecodedData();
-        if (!buffer || !player.getDuration()) {
-          setLoadError('无法读取音频数据。');
-          return;
-        }
-        setDuration(player.getDuration());
-        const position = Math.min(start.current, player.getDuration());
-        if (position > 0) player.setTime(position);
-        setTime(position);
-        setWrapper(player.getWrapper());
-        setDecoded(buffer);
+    if (!audio) return;
+    const player = new Audio();
+    media.current = player;
+    const url = URL.createObjectURL(audio);
+    let frame = 0;
+    function tick() {
+      const current = player.currentTime;
+      setTime((previous) => (Math.abs(previous - current) < 0.028 ? previous : current));
+      frame = requestAnimationFrame(tick);
+    }
+    function fail() {
+      if (media.current === player) setLoadError('无法读取音频，请换一个浏览器支持的音频文件。');
+    }
+    player.onerror = fail;
+    player.onloadedmetadata = () => {
+      if (!Number.isFinite(player.duration) || player.duration <= 0) return fail();
+      setDuration(player.duration);
+      player.currentTime = Math.min(start.current, player.duration);
+      setTime(player.currentTime);
+    };
+    player.onplay = () => {
+      setPlaying(true);
+      cancelAnimationFrame(frame);
+      tick();
+    };
+    player.onpause = () => {
+      cancelAnimationFrame(frame);
+      setPlaying(false);
+      setTime(player.currentTime);
+      setCommitPosition(player.ended ? 0 : player.currentTime);
+    };
+    player.onended = () => setCommitPosition(0);
+    player.src = url;
+    void audio
+      .arrayBuffer()
+      .then((data) => new OfflineAudioContext(2, 1, 22050).decodeAudioData(data))
+      .then((buffer) => {
+        if (media.current === player) setDecoded(buffer);
       })
-      .catch(() => {
-        if (wave.current === player) setLoadError('无法读取音频，请换一个浏览器支持的音频文件。');
-      });
+      .catch(fail);
     return () => {
-      wave.current = null;
-      compact.removeEventListener('change', resizeWaveform);
-      unsubscribe.forEach((off) => off());
-      player.destroy();
+      media.current = null;
+      cancelAnimationFrame(frame);
+      player.onloadedmetadata =
+        player.onerror =
+        player.onplay =
+        player.onpause =
+        player.onended =
+          null;
+      player.pause();
+      player.removeAttribute('src');
+      player.load();
+      URL.revokeObjectURL(url);
     };
   }, [audio]);
 
   const seek = useCallback((seconds: number) => {
-    const player = wave.current;
-    if (!player?.getDuration()) return;
-    const next = Math.max(0, Math.min(seconds, player.getDuration()));
+    const player = media.current;
+    if (!player?.duration) return;
+    const next = Math.max(0, Math.min(seconds, player.duration));
 
-    player.setTime(next);
+    player.currentTime = next;
     setTime(next);
     setCommitPosition(next);
   }, []);
 
   const toggle = useCallback(() => {
-    const player = wave.current;
-    if (!player?.getDuration()) return;
-    if (player.isPlaying()) player.pause();
+    const player = media.current;
+    if (!player?.duration) return;
+    if (!player.paused) player.pause();
     else startPlaying(player);
   }, [startPlaying]);
 
-  const setSpeed = useCallback((speed: number) => {
-    wave.current?.setPlaybackRate(speed, true);
-  }, []);
-
-  function setZoom(factor: number) {
-    const player = wave.current;
-    if (!player?.getDuration() || !container.current) return;
-    const width = container.current.clientWidth;
-    player.zoom(factor === 1 ? 0 : (width / player.getDuration()) * factor);
-    if (factor > 1)
-      player.setScrollTime(
-        Math.max(0, player.getCurrentTime() - player.getDuration() / factor / 2),
-      );
-  }
-
   return {
     controls,
-    container,
     decoded,
     duration,
-    wrapper,
     time,
     playing,
     loadError,
@@ -151,7 +119,5 @@ export function usePlayback(audio: Blob | null, position: number) {
     commitPosition,
     seek,
     toggle,
-    setSpeed,
-    setZoom,
   };
 }

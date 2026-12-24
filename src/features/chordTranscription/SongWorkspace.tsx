@@ -1,3 +1,4 @@
+import { ModelHint } from './ModelHint';
 import { StemMixer } from './StemMixer';
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { analyzeBeats, analyzeEnhancedBeats, beatPeakTimes } from './beatAnalysis';
@@ -15,11 +16,9 @@ import {
   snapDownbeats,
 } from './score';
 import type { Beat, Meter, Score } from './score';
-import { ANALYSIS_LABELS, EMPTY_BEAT_GRID, SPEEDS } from './projects';
+import { ANALYSIS_LABELS, EMPTY_BEAT_GRID } from './projects';
 import type { AnalysisMode, Project, Song, SongSection } from './projects';
 import { usePlayback } from './usePlayback';
-import { WaveformMarks } from './WaveformMarks';
-import { WaveformZoom } from './WaveformZoom';
 
 interface SongWorkspaceProps {
   song: Pick<Song, 'project' | 'audio'>;
@@ -70,10 +69,8 @@ export function SongWorkspace({
   playOnLoad,
 }: SongWorkspaceProps) {
   const {
-    container,
     decoded,
     duration: mediaDuration,
-    wrapper,
     time,
     playing,
     loadError,
@@ -81,16 +78,20 @@ export function SongWorkspace({
     commitPosition,
     seek,
     toggle,
-    setSpeed,
-    setZoom,
     controls,
   } = usePlayback(audio, project.position);
   const duration = mediaDuration || project.duration;
-  const { id, speed, analysis, sections = NO_SECTIONS } = project;
+  const { id, analysis, sections = NO_SECTIONS } = project;
   const grid = analysis ?? EMPTY_BEAT_GRID;
   const { beats, meter, downbeatIds, fixedMeasureGrouping } = grid;
   const analysisDone = analysis !== null;
   const replacementHintId = useId();
+  const [mixerOpen, setMixerOpen] = useState(false);
+  const mixerId = useId();
+  const phase = controls.separation.phase;
+  useEffect(() => {
+    if (phase === 'ready' || phase === 'error') setMixerOpen(true);
+  }, [phase]);
   const calibrationId = useId();
   const [calibrating, setCalibrating] = useState(false);
   const [halfTempo, setHalfTempo] = useState<HalfTempoEdit | null>(null);
@@ -105,7 +106,7 @@ export function SongWorkspace({
   const initialized = useRef(false);
   const requestedPlayback = useRef(false);
   const savedPosition = useRef(project.position);
-  const available = decoded !== null && !loadError;
+  const available = decoded !== null && mediaDuration > 0 && !loadError;
   const detecting = available && !analysisDone;
   const halfDraft = useMemo(
     () => halfTempo && previewHalfTempo(beats, halfTempo.phase, halfTempo.decisions),
@@ -197,10 +198,6 @@ export function SongWorkspace({
   }, [decoded, detecting, duration, update]);
 
   useEffect(() => {
-    if (available) setSpeed(speed);
-  }, [available, speed, setSpeed]);
-
-  useEffect(() => {
     if (!available || !playOnLoad || requestedPlayback.current) return;
     requestedPlayback.current = true;
     toggle();
@@ -261,9 +258,7 @@ export function SongWorkspace({
     const controller = new AbortController();
     analysisRequest.current = controller;
     const label = ANALYSIS_LABELS[mode];
-    setAnalysisStatus(
-      mode === 'enhanced' ? '正在准备增强分析，首次需下载约 220 MB…' : '正在进行基础分析…',
-    );
+    setAnalysisStatus(mode === 'enhanced' ? '正在加载分析模型…' : '正在进行基础分析…');
     try {
       if (mode === 'basic') {
         const grid = await detectBasicGrid(decoded, duration, controller.signal);
@@ -274,8 +269,8 @@ export function SongWorkspace({
         }
         setAnalysisDraft({ mode, grid });
       } else {
-        const scores = await analyzeEnhancedBeats(decoded, controller.signal, () => {
-          if (!controller.signal.aborted) setAnalysisStatus('正在本机进行增强分析…');
+        const scores = await analyzeEnhancedBeats(decoded, controller.signal, (message) => {
+          if (!controller.signal.aborted) setAnalysisStatus(message);
         });
         if (controller.signal.aborted) return;
         setBeatThreshold(50);
@@ -416,23 +411,21 @@ export function SongWorkspace({
         )}
         <div className="transcription-clock" aria-label="播放时间">
           <strong>{formatTime(time)}</strong>
-          <span> / {formatTime(duration)}</span>
+          <ProgressBar time={time} duration={duration} disabled={!available} seek={seek} />
+          <span>{formatTime(duration)}</span>
         </div>
-        {audio && !loadError && (
-          <label>
-            速度
-            <select
-              value={speed}
-              disabled={!available}
-              onChange={(event) => update({ speed: Number(event.target.value) })}
-            >
-              {SPEEDS.map((value) => (
-                <option key={value} value={value}>
-                  {value}×
-                </option>
-              ))}
-            </select>
-          </label>
+        {available && (
+          <button
+            type="button"
+            className="mixer-toggle"
+            aria-busy={phase === 'processing' || phase === 'syncing'}
+            data-active={controls.listening.mode === 'mix'}
+            aria-expanded={mixerOpen}
+            aria-controls={mixerOpen ? mixerId : undefined}
+            onClick={() => setMixerOpen(!mixerOpen)}
+          >
+            分轨
+          </button>
         )}
         <button
           type="button"
@@ -442,41 +435,33 @@ export function SongWorkspace({
           aria-controls={calibrating && available ? calibrationId : undefined}
           onClick={toggleCalibration}
         >
-          校准节拍
+          节拍
         </button>
       </div>
-      {available && <StemMixer {...controls} />}
-      <section className="transcription-wave-section" aria-label="音频波形">
-        <div className="transcription-wave" data-waiting-for-source={!audio || undefined}>
-          <div ref={container} />
-          {!available && (
-            <p role={loadError ? 'alert' : 'status'}>
-              {loadError ||
-                (sourcePending || audio
-                  ? '正在读取歌曲…'
-                  : sourcePermission
-                    ? `点播放，允许浏览器读取「${project.audioName}」。`
-                    : '选回原音频后，可从上次的位置继续播放。')}
-            </p>
-          )}
-          <WaveformMarks
-            wrapper={wrapper}
-            duration={duration}
-            measures={measures}
-            conflicts={halfDraft?.conflicts}
-          />
-          {available && <WaveformZoom onZoom={setZoom} />}
+      {available && mixerOpen && (
+        <div id={mixerId}>
+          <StemMixer {...controls} />
         </div>
-        {(sourceError || playError) && (
-          <p className="transcription-feedback" role="alert">
-            {sourceError || playError}
-          </p>
-        )}
-      </section>
+      )}
+      {!available && (
+        <p role={loadError ? 'alert' : 'status'}>
+          {loadError ||
+            (sourcePending || audio
+              ? '正在读取歌曲…'
+              : sourcePermission
+                ? `点播放，允许浏览器读取「${project.audioName}」。`
+                : '选回原音频后，可从上次的位置继续播放。')}
+        </p>
+      )}
 
+      {(sourceError || playError) && (
+        <p className="transcription-feedback" role="alert">
+          {sourceError || playError}
+        </p>
+      )}
       <section className="transcription-score" aria-label="和弦谱">
         {available && calibrating && (
-          <section id={calibrationId} aria-label="校准节拍">
+          <section id={calibrationId} aria-label="节拍">
             {halfDraft ? (
               <HalfTempoPreview
                 draft={halfDraft}
@@ -580,6 +565,7 @@ export function SongWorkspace({
                         {ANALYSIS_LABELS.enhanced}
                       </button>
                       {analysis && <p>当前使用{ANALYSIS_LABELS[analysis.mode]}。</p>}
+                      <ModelHint kind="beat" />
                     </div>
                     {analysisStatus && <p role="status">{analysisStatus}</p>}
                     <div
@@ -606,11 +592,7 @@ export function SongWorkspace({
                         ))}
                       </select>
                       {beats.length > 0 && (
-                        <button
-                          type="button"
-                          disabled={beats.length < 2}
-                          onClick={beginHalfTempo}
-                        >
+                        <button type="button" disabled={beats.length < 2} onClick={beginHalfTempo}>
                           节拍减半
                         </button>
                       )}
@@ -655,12 +637,57 @@ export function SongWorkspace({
               {detecting
                 ? '正在进行基础分析…'
                 : available
-                  ? '当前谱面没有拍点。可以打开「校准节拍」选择分析方式。'
+                  ? '当前谱面没有拍点。可以打开「节拍」选择分析方式。'
                   : '和弦格将在音频载入并检测节拍后出现。'}
             </p>
           </div>
         )}
       </section>
     </>
+  );
+}
+
+function ProgressBar({
+  time,
+  duration,
+  disabled,
+  seek,
+}: {
+  time: number;
+  duration: number;
+  disabled: boolean;
+  seek: (seconds: number) => void;
+}) {
+  const [hover, setHover] = useState<number | null>(null);
+  const percent = duration ? (100 * time) / duration : 0;
+  return (
+    <div className="song-progress">
+      <input
+        type="range"
+        aria-label="播放进度"
+        aria-valuetext={formatTime(time)}
+        disabled={disabled}
+        min={0}
+        max={duration}
+        step="0.1"
+        value={time}
+        style={{
+          backgroundImage:
+            'linear-gradient(to right, #397454 ' + percent + '%, #dfe6df ' + percent + '%)',
+        }}
+        onChange={(e) => seek(e.currentTarget.valueAsNumber)}
+        onPointerMove={(e) => {
+          if (disabled || e.pointerType === 'touch') return;
+          const rect = e.currentTarget.getBoundingClientRect();
+          setHover(Math.max(0, Math.min(1, (e.clientX - rect.left - 6) / (rect.width - 12))));
+        }}
+        onPointerLeave={() => setHover(null)}
+      />
+      {hover !== null && (
+        <span aria-hidden="true" style={{ left: hover * 100 + '%' }}>
+          {formatTime(hover * duration)}
+        </span>
+      )}
+    </div>
   );
 }

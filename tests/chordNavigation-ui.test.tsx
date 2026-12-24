@@ -134,7 +134,6 @@ it('lists saved transcription projects and opens one only when selected', async 
         { id: 2, time: 1, chord: 'iiø7' },
       ],
     },
-    speed: 1,
     position: 0.5,
     updatedAt: 1000,
   };
@@ -251,7 +250,6 @@ it('splits a score at a measure, names both sides, and merges without changing c
     audioName: '练习曲.wav',
     audioFingerprint: '4:00000000',
     duration: 10,
-    speed: 1,
     position: 0,
     updatedAt: 0,
     analysis: {
@@ -396,7 +394,6 @@ it('seeks by measure, uses Space for playback, and replaces the score only when 
   const user = userEvent.setup();
   const seek = vi.fn();
   const toggle = vi.fn();
-  const setZoom = vi.fn();
   const onUpdate = vi.fn();
   const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
   const beat = new Float32Array(76).fill(-5);
@@ -413,10 +410,8 @@ it('seeks by measure, uses Space for playback, and replaces the score only when 
       separate: vi.fn(),
       cancelSeparation: vi.fn(),
     },
-    container: { current: null },
     decoded: {} as AudioBuffer,
     duration: 3,
-    wrapper: null,
     time: 0,
     playing: false,
     loadError: '',
@@ -424,8 +419,6 @@ it('seeks by measure, uses Space for playback, and replaces the score only when 
     commitPosition: 0,
     seek,
     toggle,
-    setSpeed: vi.fn(),
-    setZoom,
   });
   render(
     <SongWorkspace
@@ -446,7 +439,6 @@ it('seeks by measure, uses Space for playback, and replaces the score only when 
               { id: 3, time: 1.5, chord: '' },
             ],
           },
-          speed: 1,
           position: 0,
           updatedAt: 1000,
         },
@@ -483,7 +475,7 @@ it('seeks by measure, uses Space for playback, and replaces the score only when 
   expect(screen.queryByRole('button', { name: /扩选|循环所选/ })).toBeNull();
 
   const transport = within(screen.getByLabelText('播放控制'));
-  const calibration = transport.getByRole('button', { name: '校准节拍' });
+  const calibration = transport.getByRole('button', { name: '节拍' });
   expect(screen.queryByRole('heading', { name: '和弦谱' })).toBeNull();
   expect(screen.queryByRole('combobox', { name: '拍号' })).toBeNull();
   expect(screen.queryByRole('button', { name: '增强分析' })).toBeNull();
@@ -500,7 +492,7 @@ it('seeks by measure, uses Space for playback, and replaces the score only when 
   expect(toggle).toHaveBeenCalledTimes(3);
   await user.click(within(preview).getByRole('button', { name: '取消' }));
 
-  const panel = within(screen.getByRole('region', { name: '校准节拍' }));
+  const panel = within(screen.getByRole('region', { name: '节拍' }));
   const meter = panel.getByRole('combobox', { name: '拍号' });
   expect(meter).toHaveProperty('value', '2/4');
   await user.selectOptions(meter, '3/4');
@@ -537,23 +529,14 @@ it('seeks by measure, uses Space for playback, and replaces the score only when 
     },
   });
 
-  const waveform = within(screen.getByRole('region', { name: '音频波形' }));
-  expect(transport.queryByRole('group', { name: '波形缩放' })).toBeNull();
-  const zoom = within(waveform.getByRole('group', { name: '波形缩放' }));
-  expect(zoom.getAllByRole('button')).toHaveLength(3);
-  const out = zoom.getByRole('button', { name: '缩小' });
-  const enlarge = zoom.getByRole('button', { name: '放大' });
-  const reset = zoom.getByRole('button', { name: '复位' });
-  expect(out.getAttribute('aria-disabled')).toBe('true');
-  expect(reset.getAttribute('aria-disabled')).toBe('true');
-  act(() => enlarge.focus());
-  await user.keyboard('{Enter}{Enter}{Enter}{Enter}{Enter}');
-  expect(enlarge.getAttribute('aria-disabled')).toBe('true');
-  await user.click(out);
-  await user.click(reset);
-  expect(setZoom.mock.calls).toEqual([[2], [4], [8], [16], [8], [1]]);
-  expect(reset.getAttribute('aria-disabled')).toBe('true');
-  expect(seek.mock.calls).toEqual([[0.5], [1.5]]);
+  const progress = transport.getByRole('slider', { name: '播放进度' });
+  fireEvent.change(progress, { target: { value: '2.2' } });
+  expect(seek).toHaveBeenLastCalledWith(2.2);
+  expect(screen.queryByText(/181 MB/)).toBeNull();
+  await user.click(transport.getByRole('button', { name: '分轨' }));
+  expect(await screen.findByText(/181 MB/)).toBeTruthy();
+  await user.click(transport.getByRole('button', { name: '分轨' }));
+  expect(screen.queryByText(/181 MB/)).toBeNull();
 });
 
 it('previews basic analysis from an enhanced score and only saves it when applied', async () => {
@@ -563,18 +546,17 @@ it('previews basic analysis from an enhanced score and only saves it when applie
   vi.spyOn(beatAnalysis, 'analyzeBeats')
     .mockResolvedValueOnce([0.2])
     .mockResolvedValueOnce([0.2, 0.7]);
+  const adjust = vi.fn();
   vi.spyOn(transcriptionPlayback, 'usePlayback').mockReturnValue({
     controls: {
-      listening: initialListening,
-      adjust: vi.fn(),
-      separation: { phase: 'idle', message: '' },
+      listening: { ...initialListening, mode: 'mix' },
+      adjust,
+      separation: { phase: 'ready', message: '' },
       separate: vi.fn(),
       cancelSeparation: vi.fn(),
     },
-    container: { current: null },
     decoded: {} as AudioBuffer,
     duration: 3,
-    wrapper: null,
     time: 0,
     playing: false,
     loadError: '',
@@ -582,8 +564,6 @@ it('previews basic analysis from an enhanced score and only saves it when applie
     commitPosition: 0,
     seek: vi.fn(),
     toggle: vi.fn(),
-    setSpeed: vi.fn(),
-    setZoom: vi.fn(),
   });
   render(
     <SongWorkspace
@@ -604,7 +584,6 @@ it('previews basic analysis from an enhanced score and only saves it when applie
             ],
             downbeatIds: [2],
           },
-          speed: 1,
           position: 0,
           updatedAt: 1000,
         },
@@ -619,8 +598,17 @@ it('previews basic analysis from an enhanced score and only saves it when applie
     />,
   );
 
-  await user.click(screen.getByRole('button', { name: '校准节拍' }));
-  const panel = within(screen.getByRole('region', { name: '校准节拍' }));
+  expect(screen.getByLabelText('贝斯音量')).toBeTruthy();
+  await user.click(within(screen.getByLabelText('播放控制')).getByRole('button', { name: '分轨' }));
+  expect(screen.queryByLabelText('贝斯音量')).toBeNull();
+  expect(adjust).not.toHaveBeenCalled();
+  expect(
+    within(screen.getByLabelText('播放控制'))
+      .getByRole('button', { name: '分轨' })
+      .getAttribute('aria-expanded'),
+  ).toBe('false');
+  await user.click(screen.getByRole('button', { name: '节拍' }));
+  const panel = within(screen.getByRole('region', { name: '节拍' }));
   const button = () => panel.getByRole('button', { name: '基础分析' });
   await user.click(button());
   expect(await panel.findByText('基础分析未找到可用拍点。')).toBeTruthy();

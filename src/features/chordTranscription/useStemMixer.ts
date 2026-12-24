@@ -1,10 +1,9 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
-import type WaveSurfer from 'wavesurfer.js';
 import { createListening, initialListening, type Listening } from './listening';
 
 export function useStemMixer(
   audio: Blob | null,
-  wave: RefObject<WaveSurfer | null>,
+  player: RefObject<HTMLAudioElement | null>,
   setPlayError: (message: string) => void,
 ) {
   const mixer = useRef<ReturnType<typeof createListening> | null>(null);
@@ -87,7 +86,7 @@ export function useStemMixer(
   }, [setPlayError]);
 
   function enable() {
-    const media = wave.current?.getMediaElement();
+    const media = player.current;
     if (!media) return;
     try {
       mixer.current ??= createListening(media);

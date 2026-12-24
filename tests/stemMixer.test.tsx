@@ -24,7 +24,7 @@ it('mixes multiple solos, respects mute and restores levels after bypass', () =>
   const click = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
   const levels = () => stems.map((id) => level(current.mix, id));
   expect(screen.queryByRole('slider')).toBeNull();
-  click('四轨混音');
+  click('分轨');
   expect(screen.getAllByRole('slider')).toHaveLength(4);
   fireEvent.change(screen.getByLabelText('伴奏音量'), { target: { value: '35' } });
   expect(current.mode).toBe('mix');
@@ -37,11 +37,11 @@ it('mixes multiple solos, respects mute and restores levels after bypass', () =>
   click('原曲');
   expect(current.mode).toBe('original');
   expect(screen.queryByRole('slider')).toBeNull();
-  click('四轨混音');
+  click('分轨');
   expect(levels()).toEqual([1, 0, 0, 0]);
   click('伴奏静音');
   expect(levels()).toEqual([1, 0.35, 0, 0]);
-  click('重置四轨');
+  click('重置');
   expect(levels()).toEqual([1, 1, 1, 1]);
 });
 
@@ -52,9 +52,9 @@ it('starts separation from the two mode buttons and permits cancellation during 
   const { rerender } = render(<StemMixer {...props} separation={{ phase: 'idle', message: '' }} />);
   expect(screen.getAllByRole('button').map((button) => button.textContent)).toEqual([
     '原曲',
-    '四轨混音',
+    '分轨',
   ]);
-  fireEvent.click(screen.getByRole('button', { name: '四轨混音' }));
+  fireEvent.click(screen.getByRole('button', { name: '分轨' }));
   expect(separate).toHaveBeenCalledOnce();
   rerender(<StemMixer {...props} separation={{ phase: 'processing', message: '正在读取歌曲…' }} />);
   fireEvent.click(screen.getByRole('button', { name: '取消分离' }));

@@ -1,23 +1,12 @@
+import { beatModel, beatFilters, loadAsset } from './modelAssets';
 import FFT from 'music-tempo/src/FFT.js';
 import { BEAT_THIS_WINDOW_FRAMES, beatThisWindows } from './beatThisWindows';
 
 const runtime = 'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.31.1/dist/';
-const assets = 'https://huggingface.co/musetric/beat-this-onnx/resolve/2530870/';
 // Match the log-mel input documented by huggingface.co/musetric/beat-this-onnx.
 const frameSize = 1024;
 const hop = 441; // 20 ms at 22,050 Hz.
 const bands = 128;
-
-async function loadAsset(name: string) {
-  const url = assets + name;
-  const cache = await caches.open('beat-this-2530870').catch(() => undefined);
-  const cached = await cache?.match(url);
-  if (cached) return cached.arrayBuffer();
-  const response = await fetch(url);
-  if (!response.ok) throw new Error('Model download failed');
-  await cache?.put(url, response.clone()).catch(() => undefined);
-  return response.arrayBuffer();
-}
 
 function logMel(pcm: Float32Array, filters: Float32Array) {
   const frames = Math.floor(pcm.length / hop) + 1;
@@ -58,13 +47,14 @@ self.onmessage = async ({ data: pcm }: MessageEvent<Float32Array>) => {
     ort.env.wasm.wasmPaths = runtime;
     ort.env.wasm.numThreads = 1;
     const [model, filterBytes] = await Promise.all([
-      loadAsset('beat_this.onnx'),
-      loadAsset('mel-filterbank.bin'),
+      loadAsset(beatModel, () => self.postMessage({ progress: '正在下载分析模型（约 220 MB）…' })),
+      loadAsset(beatFilters),
     ]);
+    self.postMessage({ progress: '正在初始化分析模型…' });
     const session = await ort.InferenceSession.create(model, {
       executionProviders: 'gpu' in navigator ? ['webgpu', 'wasm'] : ['wasm'],
     });
-    self.postMessage({ running: true });
+    self.postMessage({ progress: '正在本机分析节拍…' });
     const features = logMel(pcm, new Float32Array(filterBytes));
     const frames = features.length / bands;
     const beat = new Float32Array(frames);

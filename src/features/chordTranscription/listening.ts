@@ -56,7 +56,6 @@ export function createListening(media: HTMLMediaElement) {
   }
   function sync() {
     if (!ready) return;
-    track.playbackRate = media.playbackRate;
     if (media.seeking || Math.abs(track.currentTime - media.currentTime) > 0.06)
       track.currentTime = Math.min(track.duration, media.currentTime);
     if (media.paused || media.ended) track.pause();
@@ -71,7 +70,6 @@ export function createListening(media: HTMLMediaElement) {
     'pause',
     'seeking',
     'seeked',
-    'ratechange',
     'timeupdate',
     'ended',
   ])

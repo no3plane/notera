@@ -75,7 +75,7 @@ export function beatPeakTimes(scores: Float32Array, minimumScore = 50): number[]
 export async function analyzeEnhancedBeats(
   audio: AudioBuffer,
   signal: AbortSignal,
-  onRunning: () => void,
+  onProgress: (message: string) => void,
 ): Promise<EnhancedBeatScores> {
   const sampleRate = 22050;
   let pcm = monoSamples(audio);
@@ -112,8 +112,8 @@ export async function analyzeEnhancedBeats(
     signal.addEventListener('abort', abort, { once: true });
     worker.onerror = fail;
     worker.onmessage = ({ data }) => {
-      if (data.running) {
-        onRunning();
+      if (data.progress) {
+        onProgress(data.progress);
       } else if (data.failed) {
         fail();
       } else {
