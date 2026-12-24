@@ -1,3 +1,4 @@
+import { StemMixer } from './StemMixer';
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { analyzeBeats, analyzeEnhancedBeats, beatPeakTimes } from './beatAnalysis';
 import type { EnhancedBeatScores } from './beatAnalysis';
@@ -82,6 +83,7 @@ export function SongWorkspace({
     toggle,
     setSpeed,
     setZoom,
+    controls,
   } = usePlayback(audio, project.position);
   const duration = mediaDuration || project.duration;
   const { id, speed, analysis, sections = NO_SECTIONS } = project;
@@ -443,6 +445,7 @@ export function SongWorkspace({
           校准节拍
         </button>
       </div>
+      {available && <StemMixer {...controls} />}
       <section className="transcription-wave-section" aria-label="音频波形">
         <div className="transcription-wave" data-waiting-for-source={!audio || undefined}>
           <div ref={container} />

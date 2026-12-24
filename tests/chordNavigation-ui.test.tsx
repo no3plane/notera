@@ -1,3 +1,4 @@
+import { initialListening } from '../src/features/chordTranscription/listening';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
@@ -405,6 +406,13 @@ it('seeks by measure, uses Space for playback, and replaces the score only when 
     downbeat: new Float32Array(76).fill(-5),
   });
   vi.spyOn(transcriptionPlayback, 'usePlayback').mockReturnValue({
+    controls: {
+      listening: initialListening,
+      adjust: vi.fn(),
+      separation: { phase: 'idle', message: '' },
+      separate: vi.fn(),
+      cancelSeparation: vi.fn(),
+    },
     container: { current: null },
     decoded: {} as AudioBuffer,
     duration: 3,
@@ -556,6 +564,13 @@ it('previews basic analysis from an enhanced score and only saves it when applie
     .mockResolvedValueOnce([0.2])
     .mockResolvedValueOnce([0.2, 0.7]);
   vi.spyOn(transcriptionPlayback, 'usePlayback').mockReturnValue({
+    controls: {
+      listening: initialListening,
+      adjust: vi.fn(),
+      separation: { phase: 'idle', message: '' },
+      separate: vi.fn(),
+      cancelSeparation: vi.fn(),
+    },
     container: { current: null },
     decoded: {} as AudioBuffer,
     duration: 3,

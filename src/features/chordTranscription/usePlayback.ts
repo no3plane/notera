@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import WaveSurfer from 'wavesurfer.js';
+import { useStemMixer } from './useStemMixer';
 
 export function usePlayback(audio: Blob | null, position: number) {
   const container = useRef<HTMLDivElement>(null);
@@ -13,13 +14,18 @@ export function usePlayback(audio: Blob | null, position: number) {
   const [loadError, setLoadError] = useState('');
   const [playError, setPlayError] = useState('');
   const [commitPosition, setCommitPosition] = useState(position);
+  const { wake, controls } = useStemMixer(audio, wave, setPlayError);
 
-  const startPlaying = useCallback((player: WaveSurfer) => {
-    setPlayError('');
-    void player.play().catch(() => {
-      if (wave.current === player) setPlayError('无法播放音频，请再点击一次播放。');
-    });
-  }, []);
+  const startPlaying = useCallback(
+    (player: WaveSurfer) => {
+      wake();
+      setPlayError('');
+      void player.play().catch(() => {
+        if (wave.current === player) setPlayError('无法播放音频，请再点击一次播放。');
+      });
+    },
+    [wake],
+  );
 
   useEffect(() => {
     start.current = position;
@@ -104,6 +110,7 @@ export function usePlayback(audio: Blob | null, position: number) {
     const player = wave.current;
     if (!player?.getDuration()) return;
     const next = Math.max(0, Math.min(seconds, player.getDuration()));
+
     player.setTime(next);
     setTime(next);
     setCommitPosition(next);
@@ -132,6 +139,7 @@ export function usePlayback(audio: Blob | null, position: number) {
   }
 
   return {
+    controls,
     container,
     decoded,
     duration,
