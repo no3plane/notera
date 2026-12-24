@@ -1,6 +1,7 @@
 import { METERS, MIN_BEAT_GAP } from './score';
 import type { Beat, Score } from './score';
-import type { AudioFileHandle } from './localAudio';
+import type { Mix } from './listening';
+import { stems } from './stemWave';
 
 export const ANALYSIS_LABELS = {
   basic: '基础分析',
@@ -24,152 +25,42 @@ export interface SongSection {
 
 export interface Project {
   id: string;
-  name: string;
   audioName: string;
-  audioFingerprint: string;
+  mix?: Mix;
   duration: number;
   analysis: Analysis | null;
   sections?: SongSection[];
-  position: number;
   updatedAt: number;
 }
 
 export interface Song {
   project: Project;
-  audio: Blob | null;
-  audioHandle?: AudioFileHandle;
-}
-
-export interface ProjectEntry {
-  project: Project;
-  remembersFile: boolean;
-}
-
-export async function newSong(file: File): Promise<Song> {
-  return {
-    project: {
-      id: newId(),
-      name: file.name.replace(/\.[^.]+$/, '') || file.name,
-      audioName: file.name,
-      audioFingerprint: await fingerprintAudio(file),
-      duration: 0,
-      analysis: null,
-      position: 0,
-      updatedAt: Date.now(),
-    },
-    audio: file,
-  };
-}
-
-async function fingerprintAudio(audio: Blob): Promise<string> {
-  const size = 16 * 1024;
-  const chunks =
-    audio.size <= size * 3
-      ? [audio]
-      : [
-          audio.slice(0, size),
-          audio.slice(Math.floor((audio.size - size) / 2), Math.floor((audio.size + size) / 2)),
-          audio.slice(audio.size - size),
-        ];
-  const samples = await Promise.all(chunks.map((chunk) => chunk.arrayBuffer()));
-  let hash = 2166136261;
-  for (const sample of samples) {
-    for (const byte of new Uint8Array(sample)) {
-      hash = Math.imul(hash ^ byte, 16777619);
-    }
-  }
-  return `${audio.size}:${(hash >>> 0).toString(16).padStart(8, '0')}`;
-}
-
-export async function attachAudio(song: Song, file: File): Promise<Song> {
-  const bundled = file.name.toLowerCase().endsWith('.notera') ? await unpackProject(file) : null;
-  const audio = bundled ? bundled.audio : file;
-  if (!audio?.size) throw new Error('请选择原音频或含音频的工程文件。');
-  const fingerprint = bundled?.project.audioFingerprint ?? (await fingerprintAudio(audio));
-  const { project } = song;
-  if (project.audioFingerprint !== fingerprint) {
-    throw new Error(`这个文件与工程记录的音频不符。请选择「${project.audioName}」。`);
-  }
-  return { ...song, audio };
-}
-
-function newId() {
-  return Array.from(crypto.getRandomValues(new Uint32Array(4)), (n) => n.toString(16)).join('-');
-}
-
-const MAGIC = 'NOTERA4\n';
-const HEADER_LENGTH = MAGIC.length + 4;
-
-function normalizeProject(project: Project): Project {
-  if (!project.analysis) return project;
-  const { mode, beats, meter, downbeatIds, fixedMeasureGrouping } = project.analysis;
-  return { ...project, analysis: { mode, beats, meter, downbeatIds, fixedMeasureGrouping } };
-}
-
-export function packProject({ audio, project }: Pick<Song, 'audio' | 'project'>): Blob {
-  const header = new TextEncoder().encode(
-    JSON.stringify({ project: normalizeProject(project), audioType: audio?.type ?? null }),
-  );
-  const prefix = new Uint8Array(HEADER_LENGTH);
-  prefix.set(new TextEncoder().encode(MAGIC));
-  new DataView(prefix.buffer).setUint32(MAGIC.length, header.length);
-  return new Blob(audio ? [prefix, header, audio] : [prefix, header], {
-    type: 'application/octet-stream',
-  });
-}
-
-export async function unpackProject(file: Blob): Promise<Song> {
-  const invalid = () => new Error('无法读取此工程，请选择 Notera 导出的工程文件。');
-  const prefix = await file.slice(0, HEADER_LENGTH).arrayBuffer();
-  if (
-    prefix.byteLength !== HEADER_LENGTH ||
-    new TextDecoder().decode(prefix.slice(0, MAGIC.length)) !== MAGIC
-  )
-    throw invalid();
-  const audioStart = HEADER_LENGTH + new DataView(prefix).getUint32(MAGIC.length);
-  if (audioStart > file.size) throw invalid();
-  let data: { project?: unknown; audioType?: unknown } | null;
-  try {
-    data = JSON.parse(await file.slice(HEADER_LENGTH, audioStart).text());
-  } catch {
-    throw invalid();
-  }
-  if (!data || !validProject(data.project) || data.project.duration === 0) throw invalid();
-  if (audioStart === file.size ? data.audioType !== null : typeof data.audioType !== 'string') {
-    throw invalid();
-  }
-  const audio =
-    typeof data.audioType === 'string' ? file.slice(audioStart, file.size, data.audioType) : null;
-  if (audio && data.project.audioFingerprint !== (await fingerprintAudio(audio))) {
-    throw invalid();
-  }
-  return {
-    project: {
-      ...normalizeProject(data.project),
-      id: newId(),
-      updatedAt: Date.now(),
-    },
-    audio,
-  };
-}
-
-function isAudioFingerprint(value: unknown): value is string {
-  return typeof value === 'string' && /^\d+:[0-9a-f]{8}$/.test(value);
+  audio: Blob;
+  directory: FileSystemDirectoryHandle;
 }
 
 function validProject(value: unknown): value is Project {
   if (typeof value !== 'object' || value === null) return false;
   const p = value as Project;
   if (
-    typeof p.name !== 'string' ||
-    !p.name ||
     typeof p.audioName !== 'string' ||
-    !isAudioFingerprint(p.audioFingerprint) ||
+    !/^original\.[a-z0-9]+$/i.test(p.audioName) ||
+    !Number.isFinite(new Date(p.updatedAt).getTime()) ||
+    typeof p.updatedAt !== 'number' ||
+    (p.mix !== undefined &&
+      !stems.every((key) => {
+        const v = p.mix?.[key];
+        return (
+          v &&
+          Number.isFinite(v.volume) &&
+          v.volume >= 0 &&
+          v.volume <= 100 &&
+          typeof v.solo === 'boolean' &&
+          typeof v.muted === 'boolean'
+        );
+      })) ||
     !Number.isFinite(p.duration) ||
-    p.duration < 0 ||
-    !Number.isFinite(p.position) ||
-    p.position < 0 ||
-    p.position > p.duration
+    p.duration < 0
   ) {
     return false;
   }
@@ -177,7 +68,7 @@ function validProject(value: unknown): value is Project {
   const { analysis } = p;
   return (
     analysis === null ||
-    (analysis !== undefined &&
+    (analysis != null &&
       Object.hasOwn(ANALYSIS_LABELS, analysis.mode) &&
       validBeatGrid(analysis, p.duration))
   );
@@ -231,120 +122,149 @@ function validBeatGrid(p: Score, duration: number): boolean {
   );
 }
 
-let database: Promise<IDBDatabase> | undefined;
-
-function openDatabase(): Promise<IDBDatabase> {
-  return (database ??= new Promise<IDBDatabase>((resolve, reject) => {
-    const request = indexedDB.open('notera-projects-v4', 2);
-    request.onupgradeneeded = ({ oldVersion }) => {
-      const db = request.result;
-      if (oldVersion === 0) {
-        db.createObjectStore('projects', { keyPath: 'id' });
-        db.createObjectStore('audioHandles');
-        return;
-      }
-      const cursor = request.transaction!.objectStore('projects').openCursor();
-      cursor.onsuccess = () => {
-        const entry = cursor.result;
-        if (!entry) return;
-        entry.update(normalizeProject(entry.value as Project));
-        entry.continue();
-      };
-    };
-    request.onsuccess = () => {
-      const db = request.result;
-      db.onversionchange = () => {
-        db.close();
-        database = undefined;
-      };
-      resolve(db);
-    };
-    request.onerror = () => reject(request.error);
-  }).catch((error: unknown) => {
-    database = undefined;
-    throw error;
-  }));
+type Directory = FileSystemDirectoryHandle;
+export interface Workspace extends Directory {
+  queryPermission(options: typeof access): Promise<PermissionState>;
+  requestPermission(options: typeof access): Promise<PermissionState>;
+}
+export const access = { mode: 'readwrite' } as const;
+export function pickDirectory() {
+  const picker = (
+    window as Window & { showDirectoryPicker?: (options: typeof access) => Promise<Workspace> }
+  ).showDirectoryPicker;
+  if (!picker) throw Error('请使用支持文件夹读写的桌面浏览器，通过 HTTPS 或 localhost 打开。');
+  return picker.call(window, access);
 }
 
-function read<T>(request: IDBRequest<T>): Promise<T> {
-  return new Promise((resolve, reject) => {
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error);
+// Only the last directory handle lives in the browser.
+export async function workspaceHandle(save?: Workspace) {
+  const db = await new Promise<IDBDatabase>((resolve, reject) => {
+    const req = indexedDB.open('notera-workspace', 1);
+    req.onupgradeneeded = () => req.result.createObjectStore('handles');
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
   });
-}
-
-export async function listProjects(): Promise<ProjectEntry[]> {
-  const db = await openDatabase();
-  const transaction = db.transaction(['projects', 'audioHandles']);
-  const [projects, handleKeys] = await Promise.all([
-    read<Project[]>(transaction.objectStore('projects').getAll()),
-    read(transaction.objectStore('audioHandles').getAllKeys()),
-  ]);
-  const remembered = new Set(handleKeys);
-  return projects
-    .sort((a, b) => b.updatedAt - a.updatedAt)
-    .map((project) => ({
-      project,
-      remembersFile: remembered.has(project.id),
-    }));
-}
-
-export async function loadSong(id: string): Promise<Song> {
-  const db = await openDatabase();
-  const transaction = db.transaction(['projects', 'audioHandles']);
-  const [project, audioHandle] = await Promise.all([
-    read<Project | undefined>(transaction.objectStore('projects').get(id)),
-    read<AudioFileHandle | undefined>(transaction.objectStore('audioHandles').get(id)),
-  ]);
-  if (!project) {
-    throw new Error('无法读取此工程。');
+  try {
+    return await new Promise<Workspace | undefined>((resolve, reject) => {
+      const tx = db.transaction('handles', save ? 'readwrite' : 'readonly');
+      const store = tx.objectStore('handles');
+      const req = save ? store.put(save, 'root') : store.get('root');
+      tx.oncomplete = () => resolve(save ?? req.result);
+      tx.onabort = () => reject(tx.error);
+    });
+  } finally {
+    db.close();
   }
-  return { project, audio: null, audioHandle };
 }
 
-async function writeStores(stores: string[], write: (transaction: IDBTransaction) => void) {
-  const db = await openDatabase();
-  return new Promise<void>((resolve, reject) => {
-    const transaction = db.transaction(stores, 'readwrite');
-    transaction.oncomplete = () => resolve();
-    transaction.onabort = () => reject(transaction.error);
-    write(transaction);
-  });
+export async function writeFile(dir: Directory, name: string, data: Blob | string) {
+  const file = await dir.getFileHandle(name, { create: true });
+  const stream = await file.createWritable();
+  try {
+    await stream.write(data);
+    await stream.close();
+  } catch (error) {
+    await stream.abort().catch(() => {});
+    throw error;
+  }
 }
 
-export function saveProject(project: Project, existing: boolean) {
-  const record = normalizeProject(project);
-  return writeStores(['projects'], (transaction) => {
-    const projects = transaction.objectStore('projects');
-    if (!existing) {
-      projects.put(record);
-      return;
+export async function readFile(dir: Directory, name: string) {
+  return (await dir.getFileHandle(name)).getFile();
+}
+
+async function readProject(dir: Directory): Promise<Project> {
+  const data = JSON.parse(await (await readFile(dir, 'project.json')).text());
+  if (!validProject(data)) throw Error('歌曲信息损坏');
+  const { audioName, mix, duration, analysis, sections, updatedAt } = data;
+  return { id: dir.name, audioName, mix, duration, analysis, sections, updatedAt };
+}
+
+export async function listProjects(root: Directory) {
+  const projects: Project[] = [];
+  let skipped = 0;
+  for await (const dir of root.values()) {
+    if (dir.kind !== 'directory') continue;
+    try {
+      projects.push(await readProject(dir));
+    } catch (e) {
+      if (!(e instanceof DOMException && e.name === 'NotFoundError')) skipped++;
     }
-    const entry = projects.getKey(project.id);
-    entry.onsuccess = () => {
-      if (entry.result === undefined) transaction.abort();
-      else projects.put(record);
-    };
-  });
+  }
+  return { projects: projects.sort((a, b) => b.updatedAt - a.updatedAt), skipped };
 }
 
-export function saveAudioHandle(id: string, handle: AudioFileHandle) {
-  return writeStores(['projects', 'audioHandles'], (transaction) => {
-    const entry = transaction.objectStore('projects').getKey(id);
-    entry.onsuccess = () => {
-      try {
-        if (entry.result === undefined) transaction.abort();
-        else transaction.objectStore('audioHandles').put(handle, id);
-      } catch {
-        transaction.abort();
-      }
-    };
-  });
+export function saveProject(dir: Directory, { id, ...data }: Project) {
+  return writeFile(dir, 'project.json', JSON.stringify(data, null, 2));
 }
 
-export function deleteProject(id: string) {
-  return writeStores(['projects', 'audioHandles'], (transaction) => {
-    transaction.objectStore('projects').delete(id);
-    transaction.objectStore('audioHandles').delete(id);
-  });
+export async function loadSong(root: Directory, id: string): Promise<Song> {
+  const directory = await root.getDirectoryHandle(id);
+  const project = await readProject(directory);
+  const audio = await readFile(directory, project.audioName);
+  if (!audio.size) throw Error('原曲为空');
+  return { project, audio, directory };
+}
+
+export async function importSong(root: Directory, file: File) {
+  const ext = file.name.match(/\.([a-z0-9]+)$/i)?.[1];
+  if (!file.size || !ext) throw Error('请选择有效音频文件');
+  const base =
+    file.name
+      .slice(0, -ext.length - 1)
+      .replace(/[<>:"/\\|?*]/g, '_')
+      .slice(0, 100)
+      .replace(/[. ]+$/, '') || '歌曲';
+  const taken = new Set<string>();
+  for await (const name of root.keys()) taken.add(name.toLowerCase());
+  let id = base;
+  for (let i = 2; taken.has(id.toLowerCase()); i++) id = base + ' (' + i + ')';
+  const directory = await root.getDirectoryHandle(id, { create: true });
+  if (!(await directory.keys().next()).done) throw Error('目录已存在，请刷新后重试');
+  const project: Project = {
+    id,
+    audioName: 'original.' + ext,
+    duration: 0,
+    analysis: null,
+    updatedAt: Date.now(),
+  };
+  await writeFile(directory, project.audioName, file);
+  await saveProject(directory, project);
+  return loadSong(root, id);
+}
+
+export async function deleteProject(root: Directory, id: string) {
+  const dir = await root.getDirectoryHandle(id);
+  const project = await readProject(dir);
+  // Never recursively remove unrelated files from a user directory.
+  const names = [];
+  for await (const entry of dir.values()) {
+    if ((entry.name === 'stems') !== (entry.kind === 'directory'))
+      throw Error('目录结构异常，已停止删除。');
+    names.push(entry.name);
+  }
+  for (const name of names) {
+    if (name !== 'project.json' && name !== project.audioName && name !== 'stems')
+      throw Error('目录包含其他文件，请在文件管理器中处理。');
+  }
+  if (names.includes('stems')) {
+    const tracks = await dir.getDirectoryHandle('stems');
+    for await (const entry of tracks.values()) {
+      if (entry.kind !== 'file' || !stems.some((key) => entry.name === key + '.opus'))
+        throw Error('分轨目录包含其他文件，请在文件管理器中处理。');
+    }
+    for (const key of stems) await removeIfPresent(tracks, key + '.opus');
+    await dir.removeEntry('stems');
+  }
+  await removeIfPresent(dir, project.audioName);
+  await dir.removeEntry('project.json');
+  await root.removeEntry(id);
+}
+
+export async function removeIfPresent(dir: Directory, name: string) {
+  try {
+    await dir.removeEntry(name);
+  } catch (e) {
+    if (!(e instanceof DOMException && e.name === 'NotFoundError')) throw e;
+  }
 }

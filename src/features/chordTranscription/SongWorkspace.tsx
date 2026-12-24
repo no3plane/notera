@@ -21,14 +21,9 @@ import type { AnalysisMode, Project, Song, SongSection } from './projects';
 import { usePlayback } from './usePlayback';
 
 interface SongWorkspaceProps {
-  song: Pick<Song, 'project' | 'audio'>;
+  song: Song;
+  onSaving?: (saving: boolean) => void;
   onUpdate: (id: string, changes: Partial<Project>) => void;
-  sourcePending: boolean;
-  sourcePermission: boolean;
-  sourceError: string;
-  onChooseAudio: () => void;
-  onPermitAudio: () => void;
-  playOnLoad: boolean;
 }
 
 const NO_SECTIONS: SongSection[] = [];
@@ -59,14 +54,9 @@ async function detectBasicGrid(
 }
 
 export function SongWorkspace({
-  song: { audio, project },
+  song: { audio, project, directory },
   onUpdate,
-  sourcePending,
-  sourcePermission,
-  sourceError,
-  onChooseAudio,
-  onPermitAudio,
-  playOnLoad,
+  onSaving,
 }: SongWorkspaceProps) {
   const {
     decoded,
@@ -75,11 +65,15 @@ export function SongWorkspace({
     playing,
     loadError,
     playError,
-    commitPosition,
     seek,
     toggle,
     controls,
-  } = usePlayback(audio, project.position);
+  } = usePlayback(audio, {
+    directory,
+    onSaving,
+    mix: project.mix,
+    onMix: (mix) => onUpdate(project.id, { mix }),
+  });
   const duration = mediaDuration || project.duration;
   const { id, analysis, sections = NO_SECTIONS } = project;
   const grid = analysis ?? EMPTY_BEAT_GRID;
@@ -104,9 +98,9 @@ export function SongWorkspace({
   const analysisRequest = useRef<AbortController | null>(null);
   const analyzing = analysisRequest.current !== null;
   const initialized = useRef(false);
-  const requestedPlayback = useRef(false);
-  const savedPosition = useRef(project.position);
   const available = decoded !== null && mediaDuration > 0 && !loadError;
+  const loading = !available && !loadError;
+  const playLabel = loading ? '正在读取歌曲…' : playing ? '暂停' : '播放';
   const detecting = available && !analysisDone;
   const halfDraft = useMemo(
     () => halfTempo && previewHalfTempo(beats, halfTempo.phase, halfTempo.decisions),
@@ -180,8 +174,8 @@ export function SongWorkspace({
   useEffect(() => {
     if (!available || initialized.current) return;
     initialized.current = true;
-    if (project.duration <= 0) update({ duration, position: Math.min(project.position, duration) });
-  }, [available, duration, project.duration, project.position, update]);
+    if (project.duration <= 0) update({ duration });
+  }, [available, duration, project.duration, update]);
 
   useEffect(() => {
     if (!decoded || !detecting) return;
@@ -196,18 +190,6 @@ export function SongWorkspace({
       });
     return () => controller.abort();
   }, [decoded, detecting, duration, update]);
-
-  useEffect(() => {
-    if (!available || !playOnLoad || requestedPlayback.current) return;
-    requestedPlayback.current = true;
-    toggle();
-  }, [available, playOnLoad, toggle]);
-
-  useEffect(() => {
-    if (!available || commitPosition === savedPosition.current) return;
-    savedPosition.current = commitPosition;
-    update({ position: Math.max(0, Math.min(commitPosition, duration)) });
-  }, [commitPosition, available, duration, update]);
 
   useEffect(() => {
     if (!available) return;
@@ -388,45 +370,37 @@ export function SongWorkspace({
   return (
     <>
       <div className="transcription-transport" aria-label="播放控制">
-        {(!audio && !sourcePermission) || loadError ? (
-          <button
-            type="button"
-            className="transcription-primary"
-            disabled={sourcePending}
-            onClick={onChooseAudio}
-          >
-            {sourcePending ? '正在读取…' : `选择上次用的「${project.audioName}」`}
-          </button>
-        ) : (
-          <button
-            className="transcription-play"
-            type="button"
-            aria-label={playing ? '暂停' : '播放'}
-            title={playing ? '暂停' : '播放'}
-            disabled={!available && (!sourcePermission || sourcePending)}
-            onClick={available ? toggle : onPermitAudio}
-          >
-            <span aria-hidden="true" className={playing ? 'pause-glyph' : 'play-glyph'} />
-          </button>
-        )}
+        <button
+          className="transcription-play"
+          type="button"
+          aria-label={playLabel}
+          aria-busy={loading}
+          title={playLabel}
+          disabled={!available}
+          onClick={toggle}
+        >
+          <span
+            aria-hidden="true"
+            className={loading ? 'loading-glyph' : playing ? 'pause-glyph' : 'play-glyph'}
+          />
+        </button>
         <div className="transcription-clock" aria-label="播放时间">
           <strong>{formatTime(time)}</strong>
           <ProgressBar time={time} duration={duration} disabled={!available} seek={seek} />
           <span>{formatTime(duration)}</span>
         </div>
-        {available && (
-          <button
-            type="button"
-            className="mixer-toggle"
-            aria-busy={phase === 'processing' || phase === 'syncing'}
-            data-active={controls.listening.mode === 'mix'}
-            aria-expanded={mixerOpen}
-            aria-controls={mixerOpen ? mixerId : undefined}
-            onClick={() => setMixerOpen(!mixerOpen)}
-          >
-            分轨
-          </button>
-        )}
+        <button
+          type="button"
+          className="mixer-toggle"
+          disabled={!available}
+          aria-busy={phase === 'processing' || phase === 'syncing'}
+          data-active={controls.listening.mode === 'mix'}
+          aria-expanded={mixerOpen}
+          aria-controls={mixerOpen ? mixerId : undefined}
+          onClick={() => setMixerOpen(!mixerOpen)}
+        >
+          分轨
+        </button>
         <button
           type="button"
           className="transcription-calibration-toggle"
@@ -443,20 +417,9 @@ export function SongWorkspace({
           <StemMixer {...controls} />
         </div>
       )}
-      {!available && (
-        <p role={loadError ? 'alert' : 'status'}>
-          {loadError ||
-            (sourcePending || audio
-              ? '正在读取歌曲…'
-              : sourcePermission
-                ? `点播放，允许浏览器读取「${project.audioName}」。`
-                : '选回原音频后，可从上次的位置继续播放。')}
-        </p>
-      )}
-
-      {(sourceError || playError) && (
+      {(loadError || playError) && (
         <p className="transcription-feedback" role="alert">
-          {sourceError || playError}
+          {loadError || playError}
         </p>
       )}
       <section className="transcription-score" aria-label="和弦谱">

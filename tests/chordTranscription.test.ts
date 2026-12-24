@@ -8,13 +8,7 @@ import {
   measuresFor,
   snapDownbeats,
 } from '../src/features/chordTranscription/score';
-import {
-  attachAudio,
-  EMPTY_BEAT_GRID,
-  newSong,
-  packProject,
-  unpackProject,
-} from '../src/features/chordTranscription/projects';
+
 import {
   previewHalfTempo,
   restoreHalfTempoBeats,
@@ -150,102 +144,5 @@ describe('half-tempo calibration', () => {
       ...beats.slice(1, -1),
       { ...beats[6], chord: 'Am' },
     ]);
-  });
-});
-
-describe('chord transcription project file', () => {
-  it('round trips the audio bytes and score, assigning a separate library ID', async () => {
-    const file = new File([new Uint8Array([23, 25, 227, 0])], '听写.mp3', { type: 'audio/mpeg' });
-    const song = await newSong(file);
-    song.project.duration = 2;
-    const beats = detectedBeats([0.35, 0.99], 2);
-    beats[1].chord = 'iiø7';
-    song.project.analysis = {
-      ...EMPTY_BEAT_GRID,
-      mode: 'basic',
-      beats,
-      downbeatIds: [beats[1].id],
-      fixedMeasureGrouping: true,
-    };
-    song.project.sections = [
-      { time: 0, name: '主歌' },
-      { time: beats[1].time, name: '副歌' },
-    ];
-
-    const restored = await unpackProject(packProject(song));
-    expect(restored.project.id).not.toBe(song.project.id);
-    expect(restored.project).toEqual({
-      ...song.project,
-      id: restored.project.id,
-      updatedAt: restored.project.updatedAt,
-    });
-    expect(restored.audio?.type).toBe(file.type);
-    expect(await restored.audio?.arrayBuffer()).toEqual(await file.arrayBuffer());
-    await expect(unpackProject(packProject(song).slice(0, 15))).rejects.toThrow('无法读取此工程');
-  });
-
-  it('round trips the enhanced score using the same analysis field as the basic score', async () => {
-    const song = await newSong(new File(['audio'], 'test.wav'));
-    song.project.duration = 3;
-    song.project.analysis = {
-      mode: 'enhanced',
-      meter: '3/4',
-      downbeatIds: [1],
-      beats: [{ id: 1, time: 0.5, chord: 'Am' }],
-    };
-    const { project } = await unpackProject(packProject(song));
-    expect(project.analysis).toEqual(song.project.analysis);
-    await expect(
-      unpackProject(
-        packProject({
-          ...song,
-          project: { ...project, analysis: { ...song.project.analysis, downbeatIds: [2] } },
-        }),
-      ),
-    ).rejects.toThrow('无法读取此工程');
-  });
-
-  it('imports current-format scores with a legacy BPM field and omits it when exporting', async () => {
-    const song = await newSong(new File(['audio'], 'test.wav'));
-    const project = {
-      ...song.project,
-      duration: 3,
-      analysis: { ...EMPTY_BEAT_GRID, mode: 'basic' as const, bpm: 120 },
-    };
-    const magic = new TextEncoder().encode('NOTERA4\n');
-    const header = new TextEncoder().encode(JSON.stringify({ project, audioType: null }));
-    const headerLength = new DataView(new ArrayBuffer(4));
-    headerLength.setUint32(0, header.length);
-    const file = new Blob([magic, headerLength.buffer, header]);
-
-    const restored = await unpackProject(file);
-    expect(restored.project.analysis).toEqual({ ...EMPTY_BEAT_GRID, mode: 'basic' });
-    expect(await packProject({ audio: null, project }).text()).not.toContain('"bpm"');
-  });
-
-  it('relinks a score-only project to matching bytes without replacing the saved transcription', async () => {
-    const file = new File([new Uint8Array([23, 25, 227, 0])], '原录音.mp3', { type: 'audio/mpeg' });
-    const song = await newSong(file);
-    song.project.duration = 2;
-    song.project.analysis = {
-      ...EMPTY_BEAT_GRID,
-      mode: 'basic',
-      beats: [{ id: 1, time: 0.25, chord: 'Cmaj7' }],
-    };
-    const score = await unpackProject(packProject({ ...song, audio: null }));
-    expect(score.audio).toBeNull();
-    expect(score.project.audioName).toBe(file.name);
-
-    const wrongFile = new File([new Uint8Array([21, 25, 227, 0])], file.name);
-    await expect(attachAudio(score, wrongFile)).rejects.toThrow('与工程记录的音频不符');
-    const renamed = new File([file], '改过文件名.mp3');
-    const relinked = await attachAudio(score, renamed);
-    expect(relinked.project).toEqual(score.project);
-    expect(relinked.audio).toBe(renamed);
-
-    const bundle = new File([packProject(song)], '备份.notera');
-    const fromBundle = await attachAudio(score, bundle);
-    expect(fromBundle.project).toEqual(score.project);
-    expect(await fromBundle.audio?.arrayBuffer()).toEqual(await file.arrayBuffer());
   });
 });

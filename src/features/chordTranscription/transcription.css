@@ -41,7 +41,7 @@
   outline-offset: 2px;
 }
 
-.transcription :is(.transcription-song, .transcription-library-toolbar) > h2:focus {
+.transcription :is(.transcription-song, .library-location) > h2:focus {
   outline: none;
 }
 
@@ -79,6 +79,9 @@
 }
 
 .transcription-song {
+  display: flex;
+  align-items: center;
+  gap: 12px;
   min-width: 0;
   flex: 1 1 220px;
 }
@@ -93,21 +96,18 @@
 }
 
 .transcription-song p {
+  flex-shrink: 0;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 0 12px;
-  margin-top: 5px;
   color: var(--transcription-muted);
   font-size: 13px;
   overflow-wrap: anywhere;
 }
 
-.transcription-song p > span:first-child {
-  overflow: hidden;
-  max-width: min(100%, 22ch);
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.transcription-song p:empty {
+  display: none;
 }
 
 .transcription-save-error {
@@ -119,6 +119,114 @@
   flex-wrap: wrap;
 }
 
+.transcription:has(> .library-welcome) {
+  background: transparent;
+  border: 0;
+  padding: 0;
+}
+.library-welcome {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: clamp(36px, 9vh, 104px) 16px;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+.library-welcome h2:focus {
+  outline: none;
+}
+.library-welcome img {
+  margin-bottom: 20px;
+  max-width: 100%;
+  height: auto;
+}
+.library-welcome h2 {
+  font-size: clamp(22px, 3vw, 26px);
+  line-height: 1.4;
+  letter-spacing: 0.02em;
+}
+.library-welcome p {
+  margin: 10px 0 26px;
+  color: var(--transcription-muted);
+  font-size: 15px;
+  line-height: 1.8;
+  text-wrap: balance;
+}
+.library-welcome p span {
+  display: inline-block;
+  max-width: 100%;
+}
+.library-welcome button.transcription-primary {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 46px;
+  border-radius: 10px;
+  padding: 10px 24px;
+  font-size: 15px;
+  font-weight: 600;
+  color: white;
+  background: #2d5b42;
+  border-color: transparent;
+  box-shadow: 0 3px 6px #183f2920;
+}
+.library-welcome button.transcription-primary:hover:not(:disabled) {
+  background: #204632;
+}
+.library-welcome button.library-change {
+  margin-top: 10px;
+  background: transparent;
+  border: none;
+  color: var(--green-dark);
+}
+.library-first-song {
+  padding: 40px 0;
+}
+.transcription:has(> .library-welcome) .transcription-feedback {
+  text-align: center;
+}
+.transcription-library {
+  container-type: inline-size;
+}
+.transcription-library svg {
+  width: 17px;
+  height: 17px;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.library-location {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  flex: 1 1 146px;
+}
+.library-location h2 {
+  flex: none;
+  font-size: 20px;
+}
+.transcription-library-toolbar button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 0;
+  border-radius: 8px;
+}
+.transcription-library-toolbar button:not(.transcription-primary) {
+  border: 0;
+  padding-inline: 8px;
+  color: var(--transcription-muted);
+}
+.library-location span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
 .transcription-library-toolbar {
   display: flex;
   flex-wrap: wrap;
@@ -127,55 +235,28 @@
   gap: 8px 16px;
 }
 
-.transcription-library-toolbar h2 {
-  font-size: 17px;
-}
-
-.transcription-library .transcription-library-empty {
-  margin-top: 14px;
-  padding-top: 14px;
-  border-top: 1px solid var(--transcription-line);
-  color: var(--transcription-muted);
-}
-
-.transcription .transcription-file-actions {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(6.5rem, 1fr));
-}
-
-.transcription .transcription-file-actions > button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  padding-inline: 9px;
-  font-size: 14px;
-  white-space: nowrap;
-}
-
-.transcription-project-status,
-.transcription-project-name > span {
-  color: var(--transcription-muted);
-  font-size: 13px;
-}
-
 .transcription-project-list {
   padding: 0;
-  margin: 14px 0 0;
-  overflow: hidden;
-  border: 1px solid var(--transcription-line);
-  border-radius: 6px;
+  margin: 16px -12px -10px;
   list-style: none;
+}
+
+.transcription-project-list::before {
+  content: '';
+  display: block;
+  margin: 0 12px 6px;
+  border-top: 1px solid var(--transcription-line);
 }
 
 .transcription-project-list li {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
-  background: var(--white);
+  border-radius: 9px;
+  padding-right: 3px;
 }
 
-.transcription-project-list li + li {
-  border-top: 1px solid var(--transcription-line);
+.transcription-project-list li:is(:hover, :focus-within) {
+  background: var(--transcription-well);
 }
 
 .transcription button.transcription-project-open {
@@ -184,21 +265,23 @@
   justify-content: space-between;
   align-items: center;
   gap: 4px 16px;
-  padding: 8px 11px;
+  padding: 14px 18px 14px 12px;
   border: 0;
-  border-radius: 0;
+  background: transparent;
+  font-weight: 400;
+  line-height: 1.5;
   text-align: start;
 }
 
 .transcription button.transcription-project-delete {
   align-self: center;
-  min-width: 48px;
-  margin-inline: 4px 8px;
-  padding-inline: 8px;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  padding: 0;
   border: 0;
   background: transparent;
-  color: var(--transcription-muted);
-  font-size: 13px;
+  color: #78837b;
 }
 
 .transcription button.transcription-project-delete:hover:not(:disabled) {
@@ -210,18 +293,14 @@
   outline-offset: -2px;
 }
 
-.transcription-project-name,
-.transcription-project-status {
-  display: grid;
-  gap: 3px;
-}
-
 .transcription-project-name {
   min-width: 0;
   overflow-wrap: anywhere;
 }
 
 .transcription-project-status {
+  color: #68756d;
+  font-size: 13px;
   flex: none;
   text-align: end;
   font-variant-numeric: tabular-nums;
@@ -267,7 +346,7 @@
 
 .transcription-transport {
   flex-wrap: wrap;
-  gap: 8px 16px;
+  gap: 8px;
   margin-top: 20px;
   padding: 12px 0;
   border-top: 1px solid var(--transcription-line);
@@ -300,6 +379,27 @@
   place-items: center;
 }
 
+.transcription-play .loading-glyph {
+  width: 16px;
+  height: 16px;
+  border: 2px solid #ffffff59;
+  border-top-color: white;
+  border-right-color: white;
+  border-radius: 50%;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .transcription-play .loading-glyph {
+    animation: transcription-spin 0.8s linear infinite;
+  }
+}
+
+@keyframes transcription-spin {
+  to {
+    transform: rotate(1turn);
+  }
+}
+
 .play-glyph {
   width: 0;
   height: 0;
@@ -324,24 +424,26 @@
   min-width: 0;
 }
 .song-progress input {
+  --thumb-size: 12px;
   appearance: none;
   display: block;
   margin: 0;
   width: 100%;
   height: 32px;
-  background: transparent center / 100% 4px no-repeat;
+  /* Match the gradient to the thumb center's travel, inset by one radius at each end. */
+  background: transparent center / calc(100% - var(--thumb-size)) 4px no-repeat;
   cursor: pointer;
 }
 .song-progress input::-webkit-slider-thumb {
   appearance: none;
-  width: 12px;
-  height: 12px;
+  width: var(--thumb-size);
+  height: var(--thumb-size);
   background: #397454;
   border-radius: 50%;
 }
 .song-progress input::-moz-range-thumb {
-  width: 12px;
-  height: 12px;
+  width: var(--thumb-size);
+  height: var(--thumb-size);
   background: #397454;
   border: 0;
   border-radius: 50%;
@@ -386,6 +488,11 @@
 }
 .transcription-transport button[aria-expanded='true']::after {
   transform: rotate(225deg);
+}
+@media (min-width: 641px) {
+  .transcription-clock {
+    margin-inline: 8px;
+  }
 }
 @media (max-width: 640px) {
   .transcription-clock {
@@ -963,15 +1070,11 @@
   }
 }
 
-@media (max-width: 560px) {
-  .transcription {
-    margin-top: 16px;
-    padding: 14px;
-  }
-
+@container (max-width: 530px) {
   .transcription button.transcription-project-open {
     flex-direction: column;
     align-items: flex-start;
+    padding-block: 10px;
   }
 
   .transcription-project-status {
@@ -980,6 +1083,13 @@
     gap: 2px 8px;
     font-size: 12px;
     text-align: start;
+  }
+}
+
+@media (max-width: 560px) {
+  .transcription {
+    margin-top: 16px;
+    padding: 14px;
   }
 
   .transcription-grid {
@@ -992,7 +1102,7 @@
   }
 
   .transcription-transport {
-    gap: 5px 10px;
+    gap: 5px 8px;
     margin-top: 12px;
     padding-block: 8px;
   }

@@ -289,7 +289,7 @@ export function PracticePage({ controller, play, format, onFormat, notify }: Pra
               <ChordListening notify={notify} embedded />
             </Suspense>
           ) : transcription ? (
-            <Suspense fallback={<p role="status">正在打开扒歌…</p>}>
+            <Suspense fallback={null}>
               <ChordTranscription />
             </Suspense>
           ) : guitar && chordTask === 'intervals' ? (

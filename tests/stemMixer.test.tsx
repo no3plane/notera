@@ -48,7 +48,12 @@ it('mixes multiple solos, respects mute and restores levels after bypass', () =>
 it('starts separation from the two mode buttons and permits cancellation during processing', () => {
   const separate = vi.fn();
   const cancelSeparation = vi.fn();
-  const props = { listening: initialListening, adjust: vi.fn(), separate, cancelSeparation };
+  const props = {
+    listening: initialListening,
+    adjust: vi.fn(),
+    separate,
+    cancelSeparation,
+  };
   const { rerender } = render(<StemMixer {...props} separation={{ phase: 'idle', message: '' }} />);
   expect(screen.getAllByRole('button').map((button) => button.textContent)).toEqual([
     '原曲',

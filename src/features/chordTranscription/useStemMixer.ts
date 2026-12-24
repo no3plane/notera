@@ -1,15 +1,25 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
 import { createListening, initialListening, type Listening } from './listening';
 
+import { saveStems, loadStems } from './stemStorage';
+import type { Mix } from './listening';
+import { stems } from './stemWave';
+export interface StemStorage {
+  directory: FileSystemDirectoryHandle;
+  mix?: Mix;
+  onMix: (mix: Mix) => void;
+  onSaving?: (saving: boolean) => void;
+}
 export function useStemMixer(
   audio: Blob | null,
   player: RefObject<HTMLAudioElement | null>,
   setPlayError: (message: string) => void,
+  storage?: StemStorage,
 ) {
   const mixer = useRef<ReturnType<typeof createListening> | null>(null);
   const [listening, setListening] = useState(initialListening);
   const [separation, setSeparation] = useState<{
-    phase: 'idle' | 'processing' | 'syncing' | 'ready' | 'error';
+    phase: 'stored' | 'idle' | 'processing' | 'syncing' | 'ready' | 'error';
     message: string;
   }>({ phase: 'idle', message: '' });
   const progress = (message: string) => setSeparation({ phase: 'processing', message });
@@ -23,6 +33,38 @@ export function useStemMixer(
     if (!audio || job.current) return;
     const engine = enable();
     if (!engine) return;
+    async function attach(wav: Blob) {
+      if (!engine || mixer.current !== engine) return;
+      await engine.attach(wav, () => {
+        if (mixer.current !== engine) return;
+        setListening(initialListening);
+        engine.apply(initialListening);
+        setSeparation({ phase: 'error', message: '分轨播放失败，已切回原曲。' });
+      });
+      if (mixer.current !== engine) return;
+      const next: Listening = { mode: 'mix', mix: storage?.mix ?? initialListening.mix };
+      engine.apply(next);
+      setListening(next);
+      setSeparation({ phase: 'ready', message: '' });
+    }
+    if (storage) {
+      setSeparation({ phase: 'syncing', message: '正在读取本地分轨…' });
+      try {
+        const wav = await loadStems(storage.directory);
+        if (mixer.current !== engine) return;
+        if (wav) {
+          await attach(wav);
+          return;
+        }
+      } catch {
+        if (mixer.current === engine)
+          setSeparation({
+            phase: 'error',
+            message: '无法读取本地分轨，请检查歌曲目录中的 stems 文件夹。',
+          });
+        return;
+      }
+    }
     let worker: Worker;
     try {
       worker = new Worker(new URL('./stems.worker.ts', import.meta.url), { type: 'module' });
@@ -47,18 +89,26 @@ export function useStemMixer(
       setSeparation({ phase: 'syncing', message: '正在同步音轨…' });
       worker.terminate();
       try {
-        await engine.attach(data.wav, () => {
-          if (mixer.current !== engine) return;
-          setListening(initialListening);
-          engine.apply(initialListening);
-          setSeparation({ phase: 'error', message: '分轨播放失败，已切回原曲。' });
-        });
+        await attach(data.wav);
         if (job.current !== worker) return;
         job.current = null;
-        const next: Listening = { ...initialListening, mode: 'mix' };
-        engine.apply(next);
-        setListening(next);
-        setSeparation({ phase: 'ready', message: '' });
+        if (storage) {
+          storage.onSaving?.(true);
+          setSeparation({ phase: 'ready', message: '正在保存分轨…' });
+          let message = '';
+          try {
+            await saveStems(storage.directory, data.wav);
+          } catch (e) {
+            message =
+              e instanceof Error && e.message.startsWith('浏览器')
+                ? e.message
+                : '分轨保存失败，本次仍可播放。';
+          } finally {
+            storage.onSaving?.(false);
+          }
+          if (mixer.current === engine)
+            setSeparation((prev) => (prev.phase === 'ready' ? { phase: 'ready', message } : prev));
+        }
       } catch {
         fail();
       }
@@ -102,13 +152,28 @@ export function useStemMixer(
     const active = enable();
     if (!active) return;
     active.apply(next);
+    if (next.mix !== listening.mix) storage?.onMix(next.mix);
     setListening(next);
   }
 
   useEffect(() => {
     setListening(initialListening);
     setSeparation({ phase: 'idle', message: '' });
+    let active = true;
+    if (storage?.directory.getDirectoryHandle) {
+      void storage.directory
+        .getDirectoryHandle('stems')
+        .then(async (folder) => {
+          await Promise.all(stems.map((key) => folder.getFileHandle(key + '.opus')));
+          if (active)
+            setSeparation((prev) =>
+              prev.phase === 'idle' ? { phase: 'stored', message: '本地分轨已就绪' } : prev,
+            );
+        })
+        .catch(() => {});
+    }
     return () => {
+      active = false;
       job.current?.terminate();
       job.current = null;
       void mixer.current?.close();

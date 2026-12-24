@@ -1,300 +1,219 @@
-import { useEffect, useRef, useState } from 'react';
-import { AUDIO_FILES, audioPicker, READ_AUDIO } from './localAudio';
-import type { AudioFileHandle } from './localAudio';
-import { loadSong, newSong, packProject, unpackProject } from './projects';
-import type { Song } from './projects';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import {
+  access,
+  workspaceHandle,
+  pickDirectory,
+  listProjects,
+  loadSong,
+  importSong,
+  deleteProject,
+  saveProject,
+  type Project,
+  type Workspace,
+  type Song,
+} from './projects';
 import { ProjectLibrary } from './ProjectLibrary';
 import { SongWorkspace } from './SongWorkspace';
-import { useProjectLibrary } from './useProjectLibrary';
+import record from './library-record.svg';
 import './transcription.css';
 
-type FileAccess = 'permission' | 'pick' | 'checking';
+export default function ChordTranscription() {
+  if ('showDirectoryPicker' in window && typeof window.showDirectoryPicker === 'function')
+    return <WorkspaceLibrary />;
 
-function hasErrorName(error: unknown, name: string) {
-  return error instanceof DOMException && error.name === name;
+  const insecure = window.isSecureContext === false;
+  return (
+    <section className="transcription" data-ui>
+      <section className="library-welcome" aria-label="歌曲库">
+        <img src={record} width="208" height="141" alt="" />
+        <h2>{insecure ? '当前连接无法访问本地文件夹' : '当前浏览器暂不支持扒歌'}</h2>
+        <p>
+          扒歌需要读写本地文件夹，才能保存原曲、和弦谱和分轨。
+          <br />
+          {insecure ? '请通过 HTTPS 或 localhost 打开。' : '请使用桌面版 Chrome 或 Edge 打开。'}
+        </p>
+      </section>
+    </section>
+  );
 }
 
-export default function ChordTranscription() {
-  const {
-    loading,
-    projects,
-    song,
-    saveStatus,
-    libraryError,
-    selectSong,
-    updateSong,
-    setSongAudio,
-    rememberFile,
-    removeProject,
-  } = useProjectLibrary();
-  const audioInput = useRef<HTMLInputElement>(null);
-  const attachInput = useRef<HTMLInputElement>(null);
-  const projectInput = useRef<HTMLInputElement>(null);
-  const songHeading = useRef<HTMLHeadingElement>(null);
-  const newFileHandles = useRef(new Map<string, AudioFileHandle>());
+function WorkspaceLibrary() {
+  const [root, setRoot] = useState<Workspace>();
+  const [pending, setPending] = useState<Workspace>();
+  const [projects, setProjects] = useState<Project[]>([]);
+  const [song, setSong] = useState<Song | null>(null);
+  const [restoring, setRestoring] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [fileBusy, setFileBusy] = useState(false);
-  const [fileError, setFileError] = useState('');
-  const [fileAccess, setFileAccess] = useState<{ id: string; state: FileAccess } | null>(null);
-  const [playWhenReady, setPlayWhenReady] = useState<string | null>(null);
-  const project = song?.project;
-  const id = project?.id;
-  const audio = song?.audio;
-  const handle = song?.audioHandle;
-  const access = fileAccess?.id === id ? fileAccess?.state : handle ? 'checking' : 'pick';
-
+  const [warning, setWarning] = useState('');
+  const [status, setStatus] = useState<'saving' | 'saved' | 'error'>('saved');
+  const [savingTracks, setSavingTracks] = useState(false);
   useEffect(() => {
-    songHeading.current?.focus({ preventScroll: true });
-  }, [id]);
-
-  useEffect(() => {
-    for (const [projectId, pending] of newFileHandles.current) {
-      if (!projects.some(({ project }) => project.id === projectId)) continue;
-      newFileHandles.current.delete(projectId);
-      void rememberFile(projectId, pending).catch(() => {
-        if (projectId === id) setFileError('浏览器未能记住歌曲文件，下次可以重新选择。');
-      });
-    }
-  }, [id, projects, rememberFile]);
-
-  useEffect(() => {
-    if (!id || audio || !handle) return;
-    let active = true;
-    setFileAccess({ id, state: 'checking' });
-    async function restoreFile(id: string, handle: AudioFileHandle) {
-      try {
-        const permission = await handle.queryPermission(READ_AUDIO);
-        if (!active) return;
-        if (permission !== 'granted') {
-          setFileAccess({ id, state: permission === 'prompt' ? 'permission' : 'pick' });
-          return;
-        }
-        const file = await handle.getFile();
-        if (active) await setSongAudio(id, file);
-      } catch {
-        if (active) setFileAccess({ id, state: 'pick' });
-      }
-    }
-    void restoreFile(id, handle);
-    return () => {
-      active = false;
+    if (!savingTracks && status === 'saved') return;
+    const warn = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = true;
     };
-  }, [id, audio, handle, setSongAudio]);
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [savingTracks, status]);
+  const input = useRef<HTMLInputElement>(null);
+  const current = useRef<Song | null>(null);
+  const writes = useRef(Promise.resolve());
+  const heading = useRef<HTMLHeadingElement>(null);
+  useLayoutEffect(() => {
+    heading.current?.focus({ preventScroll: true });
+  }, [song?.directory]);
 
-  async function openSong(read: () => Promise<Song>, fallback: string, saved = false) {
+  async function run(action: () => Promise<void>) {
     setBusy(true);
     setError('');
-    setFileError('');
     try {
-      const next = await read();
-      if (!saved && next.audioHandle) newFileHandles.current.set(next.project.id, next.audioHandle);
-      selectSong(next, saved);
-      setPlayWhenReady(null);
-      if (next.project.duration > 0) updateSong(next.project.id, {});
-    } catch (error) {
-      if (!hasErrorName(error, 'AbortError'))
-        setError(error instanceof Error ? error.message : fallback);
+      await action();
+    } catch (e) {
+      if (!(e instanceof DOMException && e.name === 'AbortError'))
+        setError(e instanceof Error ? e.message : '无法访问工作区，请重新连接。');
     } finally {
       setBusy(false);
     }
   }
 
-  function openProject(id: string) {
-    void openSong(() => loadSong(id), '无法打开这个工程。', true);
-  }
+  const scan = useCallback(async (dir: Workspace) => {
+    const result = await listProjects(dir);
+    setProjects(result.projects);
+    setWarning(result.skipped ? '部分歌曲信息无法读取，已跳过。' : '');
+    setRoot(dir);
+    setPending(undefined);
+  }, []);
 
-  function importAudio() {
-    const pick = audioPicker(false);
-    if (!pick) {
-      audioInput.current?.click();
-      return;
-    }
-    void openSong(async () => {
+  useEffect(() => {
+    let active = true;
+    void run(async () => {
+      if (!window.indexedDB) return;
+      const dir = await workspaceHandle();
+      if (!dir || !active) return;
+      if ((await dir.queryPermission(access)) === 'granted') await scan(dir);
+      else setPending(dir);
+    }).then(() => {
+      if (active) setRestoring(false);
+    });
+    return () => {
+      active = false;
+    };
+  }, [scan]);
+
+  function connect(dir?: Workspace) {
+    void run(async () => {
+      const handle = dir ?? (await pickDirectory());
+      if ((await handle.requestPermission(access)) !== 'granted')
+        throw Error('需要工作区读写权限，请重新选择文件夹。');
+      await scan(handle);
       try {
-        const { file, handle } = await pick();
-        if (!file.size) throw new Error('这个音频文件是空的。');
-        return { ...(await newSong(file)), audioHandle: handle };
-      } catch (error) {
-        if (hasErrorName(error, 'SecurityError')) {
-          audioInput.current?.click();
-          throw new DOMException('Waiting for file selection', 'AbortError');
-        }
-        throw error;
+        await workspaceHandle(handle);
+      } catch {
+        setWarning('未能记住工作区，下次需要重新选择。');
       }
-    }, '无法读取歌曲文件。');
+    });
   }
 
-  async function chooseSongFile(file?: File) {
-    if (!id) return;
-    const pick = file ? null : audioPicker(true);
-    if (!file && !pick) {
-      attachInput.current?.click();
-      return;
-    }
-    setFileBusy(true);
-    setFileError('');
-    try {
-      const source = file ? { file, handle: undefined } : await pick!();
-      if ((await setSongAudio(id, source.file, source.handle)) && source.handle) {
-        try {
-          await rememberFile(id, source.handle);
-        } catch {
-          setFileError('浏览器未能记住歌曲文件，下次可以重新选择。');
-        }
+  function open(read: () => Promise<Song>) {
+    void run(async () => {
+      const next = await read();
+      current.current = next;
+      setSong(next);
+      setStatus('saved');
+    });
+  }
+
+  const update = useCallback((id: string, changes: Partial<Project>) => {
+    const prev = current.current;
+    if (!prev || prev.project.id !== id) return;
+    const next = { ...prev, project: { ...prev.project, ...changes, updatedAt: Date.now() } };
+    current.current = next;
+    setSong(next);
+    setStatus('saving');
+    // Serialize writes and skip superseded snapshots.
+    writes.current = writes.current.then(async () => {
+      if (current.current !== next) return;
+      try {
+        await saveProject(next.directory, next.project);
+        if (current.current === next) setStatus('saved');
+      } catch {
+        if (current.current === next) setStatus('error');
       }
-    } catch (error) {
-      if (hasErrorName(error, 'SecurityError')) attachInput.current?.click();
-      else if (!hasErrorName(error, 'AbortError')) {
-        setFileError(error instanceof Error ? error.message : '无法读取歌曲文件。');
-      }
-    } finally {
-      setFileBusy(false);
-    }
+    });
+  }, []);
+
+  function close() {
+    if (status === 'error' && !confirm('有未保存的修改，仍要离开吗？')) return;
+    current.current = null;
+    setStatus('saved');
+    setSong(null);
+    if (root) void run(() => scan(root));
   }
 
-  async function permitPlayback() {
-    if (!id || !handle) return;
-    setFileBusy(true);
-    setFileError('');
-    try {
-      if ((await handle.requestPermission(READ_AUDIO)) !== 'granted') {
-        setFileAccess({ id, state: 'pick' });
-        return;
-      }
-      const file = await handle.getFile();
-      if (await setSongAudio(id, file)) setPlayWhenReady(id);
-    } catch {
-      setFileAccess({ id, state: 'pick' });
-      setFileError('无法读取上次的歌曲文件，请重新选择。');
-    } finally {
-      setFileBusy(false);
-    }
-  }
-
-  function exportProject() {
-    if (!song) return;
-    const url = URL.createObjectURL(packProject(song));
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `${song.project.name}.notera`;
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    window.setTimeout(() => URL.revokeObjectURL(url), 10000);
-  }
-
-  function closeProject() {
-    if (project && project.duration <= 0) newFileHandles.current.delete(project.id);
-    selectSong(null);
-    setPlayWhenReady(null);
-    setFileAccess(null);
-    setFileError('');
-    setError('');
-  }
-
-  const disabled = loading || busy || fileBusy;
+  if (restoring) return null;
 
   return (
     <section className="transcription" aria-label={song ? '扒歌工作区' : undefined} data-ui>
       <input
-        ref={audioInput}
+        ref={input}
         type="file"
-        accept={AUDIO_FILES}
         hidden
+        accept="audio/*,.flac,.m4a,.opus,.wav,.mp3"
         aria-label="本地音频文件"
-        onChange={(event) => {
-          const file = event.currentTarget.files?.[0];
-          event.currentTarget.value = '';
-          if (file?.size) void openSong(() => newSong(file), '无法读取音频。');
-          else if (file) setError('这个音频文件是空的。');
+        onChange={(e) => {
+          const file = e.target.files?.[0];
+          e.target.value = '';
+          if (file && root) open(() => importSong(root, file));
         }}
       />
-      <input
-        ref={attachInput}
-        type="file"
-        accept={`${AUDIO_FILES},.notera`}
-        hidden
-        aria-label="重新选择原音频"
-        onChange={(event) => {
-          const file = event.currentTarget.files?.[0];
-          event.currentTarget.value = '';
-          if (file) void chooseSongFile(file);
-        }}
-      />
-      <input
-        ref={projectInput}
-        type="file"
-        accept=".notera"
-        hidden
-        aria-label="Notera 工程文件"
-        onChange={(event) => {
-          const file = event.currentTarget.files?.[0];
-          event.currentTarget.value = '';
-          if (file) void openSong(() => unpackProject(file), '无法导入工程。');
-        }}
-      />
-      {project ? (
-        <header className="transcription-header">
-          <div className="transcription-song">
-            <h2 ref={songHeading} tabIndex={-1} title={project.name}>
-              {project.name}
-            </h2>
-            <p>
-              <span title={project.audioName}>{project.audioName}</span>
-              {project.duration > 0 && saveStatus === 'error' && (
-                <span role="status" className="transcription-save-error">
-                  谱面自动保存失败，请导出工程
-                </span>
-              )}
-            </p>
-          </div>
-          <div className="transcription-actions transcription-file-actions">
-            <button type="button" disabled={disabled} onClick={closeProject}>
-              返回工程列表
+      {song ? (
+        <>
+          <header className="transcription-header">
+            <div className="transcription-song">
+              <h2 ref={heading} tabIndex={-1}>
+                {song.project.id}
+              </h2>
+              <p>
+                {savingTracks && '正在保存分轨…'}
+                {!savingTracks && status === 'saving' && '保存中…'}
+                {status === 'error' && (
+                  <span role="alert" className="transcription-save-error">
+                    保存失败 <button onClick={() => update(song.project.id, {})}>重试</button>
+                  </span>
+                )}
+              </p>
+            </div>
+            <button disabled={savingTracks || status === 'saving'} onClick={close}>
+              返回歌曲列表
             </button>
-            <button
-              type="button"
-              disabled={disabled || project.duration <= 0}
-              onClick={exportProject}
-            >
-              导出当前工程
-            </button>
-          </div>
-        </header>
+          </header>
+          <SongWorkspace onSaving={setSavingTracks} song={song} onUpdate={update} />
+        </>
       ) : (
         <ProjectLibrary
           projects={projects}
-          loading={loading}
-          disabled={disabled}
-          onNew={importAudio}
-          onImport={() => projectInput.current?.click()}
-          onOpen={openProject}
-          onDelete={removeProject}
+          disabled={busy}
+          root={root?.name}
+          pending={pending?.name}
+          onConnect={() => connect(pending)}
+          onSwitch={() => connect()}
+          onRefresh={() => root && void run(() => scan(root))}
+          onNew={() => input.current?.click()}
+          onOpen={(id) => root && open(() => loadSong(root, id))}
+          onDelete={async (id) => {
+            if (root) {
+              await deleteProject(root, id);
+              await scan(root);
+            }
+          }}
         />
       )}
-      {(error || libraryError) && (
+      {(error || (!song && warning)) && (
         <p className="transcription-feedback" role="alert">
-          {error || libraryError}
+          {error || warning}
         </p>
-      )}
-      {busy && (
-        <p className="transcription-feedback" role="status">
-          正在打开工程…
-        </p>
-      )}
-      {song && (
-        <SongWorkspace
-          key={song.project.id}
-          song={{ project: song.project, audio: song.audio }}
-          onUpdate={updateSong}
-          sourcePending={disabled || (!audio && access === 'checking')}
-          sourcePermission={!audio && access === 'permission'}
-          sourceError={fileError}
-          onChooseAudio={() => void chooseSongFile()}
-          onPermitAudio={() => void permitPlayback()}
-          playOnLoad={playWhenReady === song.project.id}
-        />
       )}
     </section>
   );

@@ -1,17 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useStemMixer } from './useStemMixer';
+import { useStemMixer, type StemStorage } from './useStemMixer';
 
-export function usePlayback(audio: Blob | null, position: number) {
-  const start = useRef(position);
+export function usePlayback(audio: Blob | null, storage?: StemStorage) {
   const media = useRef<HTMLAudioElement | null>(null);
   const [decoded, setDecoded] = useState<AudioBuffer | null>(null);
-  const [time, setTime] = useState(position);
+  const [time, setTime] = useState(0);
   const [duration, setDuration] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [loadError, setLoadError] = useState('');
   const [playError, setPlayError] = useState('');
-  const [commitPosition, setCommitPosition] = useState(position);
-  const { wake, controls } = useStemMixer(audio, media, setPlayError);
+  const { wake, controls } = useStemMixer(audio, media, setPlayError, storage);
 
   const startPlaying = useCallback(
     (player: HTMLAudioElement) => {
@@ -26,12 +24,9 @@ export function usePlayback(audio: Blob | null, position: number) {
   );
 
   useEffect(() => {
-    start.current = position;
-  }, [position]);
-
-  useEffect(() => {
     setDecoded(null);
     setDuration(0);
+    setTime(0);
     setPlaying(false);
     setLoadError('');
     setPlayError('');
@@ -52,8 +47,6 @@ export function usePlayback(audio: Blob | null, position: number) {
     player.onloadedmetadata = () => {
       if (!Number.isFinite(player.duration) || player.duration <= 0) return fail();
       setDuration(player.duration);
-      player.currentTime = Math.min(start.current, player.duration);
-      setTime(player.currentTime);
     };
     player.onplay = () => {
       setPlaying(true);
@@ -64,9 +57,7 @@ export function usePlayback(audio: Blob | null, position: number) {
       cancelAnimationFrame(frame);
       setPlaying(false);
       setTime(player.currentTime);
-      setCommitPosition(player.ended ? 0 : player.currentTime);
     };
-    player.onended = () => setCommitPosition(0);
     player.src = url;
     void audio
       .arrayBuffer()
@@ -78,12 +69,7 @@ export function usePlayback(audio: Blob | null, position: number) {
     return () => {
       media.current = null;
       cancelAnimationFrame(frame);
-      player.onloadedmetadata =
-        player.onerror =
-        player.onplay =
-        player.onpause =
-        player.onended =
-          null;
+      player.onloadedmetadata = player.onerror = player.onplay = player.onpause = null;
       player.pause();
       player.removeAttribute('src');
       player.load();
@@ -98,7 +84,6 @@ export function usePlayback(audio: Blob | null, position: number) {
 
     player.currentTime = next;
     setTime(next);
-    setCommitPosition(next);
   }, []);
 
   const toggle = useCallback(() => {
@@ -116,7 +101,6 @@ export function usePlayback(audio: Blob | null, position: number) {
     playing,
     loadError,
     playError,
-    commitPosition,
     seek,
     toggle,
   };

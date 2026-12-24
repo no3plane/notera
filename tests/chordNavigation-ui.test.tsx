@@ -1,5 +1,5 @@
 import { initialListening } from '../src/features/chordTranscription/listening';
-import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
@@ -20,6 +20,7 @@ const choose = (name: string, value: string) =>
 afterEach(() => {
   vi.useRealTimers();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 it('opens recall and reference directly and restores the task when returning to chords', () => {
@@ -95,36 +96,46 @@ it('opens chord listening inside the chord topic and restores it on a direct vis
   expect(await screen.findByRole('region', { name: '自由拼接' })).toBeTruthy();
 });
 
+it('explains missing folder access before offering workspace actions', async () => {
+  vi.stubGlobal('showDirectoryPicker', undefined);
+  vi.stubGlobal('isSecureContext', true);
+  render(<App />);
+  click('扒歌');
+  const library = await screen.findByRole('region', { name: '歌曲库' });
+  expect(within(library).getByText('当前浏览器暂不支持扒歌')).toBeTruthy();
+  expect(within(library).getByText(/桌面版 Chrome 或 Edge/)).toBeTruthy();
+  expect(within(library).queryByRole('button')).toBeNull();
+});
+
 it('opens transcription as its own topic and keeps the last chord task', async () => {
+  vi.stubGlobal('showDirectoryPicker', vi.fn());
   const app = render(<App />);
   click('和弦');
   click('指法参考');
   click('扒歌');
-  const library = await screen.findByRole('region', { name: '工程文件' });
+  const library = await screen.findByRole('region', { name: '歌曲库' });
   expect(screen.getByRole('heading', { name: '扒歌', level: 1 })).toBeTruthy();
   expect(screen.getByRole('button', { name: '扒歌', pressed: true })).toBeTruthy();
   expect(screen.queryByRole('navigation', { name: '和弦练习' })).toBeNull();
-  expect(within(library).getByRole('button', { name: '打开新歌' })).toBeTruthy();
-  expect(within(library).getByRole('button', { name: '导入工程' })).toBeTruthy();
+  expect(within(library).getByRole('button', { name: '选择工作区' })).toBeTruthy();
   expect(screen.queryByRole('region', { name: '扒歌工作区' })).toBeNull();
   expect(new URLSearchParams(location.search).get('practice')).toBe('transcription');
   expect(new URLSearchParams(location.search).has('task')).toBe(false);
   click('和弦');
   expect(screen.getByRole('button', { name: '指法参考', pressed: true })).toBeTruthy();
   click('扒歌');
-  await screen.findByRole('region', { name: '工程文件' });
+  await screen.findByRole('region', { name: '歌曲库' });
   app.unmount();
   history.replaceState(null, '', '/');
   render(<App />);
-  expect(await screen.findByRole('region', { name: '工程文件' })).toBeTruthy();
+  expect(await screen.findByRole('region', { name: '歌曲库' })).toBeTruthy();
 });
 
 it('lists saved transcription projects and opens one only when selected', async () => {
+  vi.stubGlobal('showDirectoryPicker', vi.fn());
   const project: transcriptionProjects.Project = {
-    id: 'saved-song',
-    name: '练习曲',
+    id: '练习曲',
     audioName: '练习曲.mp3',
-    audioFingerprint: '12:87654321',
     duration: 3,
     analysis: {
       mode: 'basic',
@@ -134,19 +145,34 @@ it('lists saved transcription projects and opens one only when selected', async 
         { id: 2, time: 1, chord: 'iiø7' },
       ],
     },
-    position: 0.5,
     updatedAt: 1000,
   };
-  vi.spyOn(transcriptionProjects, 'listProjects').mockResolvedValue([
-    { project, remembersFile: false },
-  ]);
+  const root = {
+    name: '库',
+    queryPermission: async () => 'granted',
+  } as unknown as transcriptionProjects.Workspace;
+  vi.stubGlobal('indexedDB', {});
+  vi.spyOn(transcriptionProjects, 'workspaceHandle').mockResolvedValue(root);
+  let finishScan!: () => void;
+  const scan = new Promise<void>((resolve) => {
+    finishScan = resolve;
+  });
+  const list = vi.spyOn(transcriptionProjects, 'listProjects').mockImplementation(async () => {
+    await scan;
+    return { projects: [project], skipped: 0 };
+  });
   const loadSong = vi.spyOn(transcriptionProjects, 'loadSong').mockResolvedValue({
     project,
-    audio: null,
+    directory: {} as FileSystemDirectoryHandle,
+    audio: null as unknown as Blob,
   });
   vi.spyOn(transcriptionProjects, 'saveProject').mockResolvedValue(undefined);
   history.replaceState(null, '', '/?practice=transcription');
   render(<App />);
+  await waitFor(() => expect(list).toHaveBeenCalled());
+  expect(screen.queryByText('建立你的歌曲库')).toBeNull();
+  expect(screen.queryByText(/正在打开扒歌|正在检查工作区|正在读取歌曲/)).toBeNull();
+  finishScan();
   const openSong = await screen.findByRole('button', { name: /^练习曲/ });
   expect(screen.getByRole('button', { name: '扒歌', pressed: true })).toBeTruthy();
   expect(new URLSearchParams(location.search).has('task')).toBe(false);
@@ -154,9 +180,17 @@ it('lists saved transcription projects and opens one only when selected', async 
   expect(loadSong).not.toHaveBeenCalled();
 
   fireEvent.click(openSong);
+  expect(screen.queryByText('正在读取歌曲…')).toBeNull();
+  expect(screen.getByRole('button', { name: /^练习曲/ })).toBe(openSong);
   const workspace = await screen.findByRole('region', { name: '扒歌工作区' });
-  expect(loadSong).toHaveBeenCalledWith(project.id);
-  expect(within(workspace).getByRole('button', { name: '导出当前工程' })).toBeTruthy();
+  expect(loadSong).toHaveBeenCalledWith(root, project.id);
+  const transport = within(workspace).getByLabelText('播放控制');
+  expect(
+    within(transport).getByRole('button', { name: '正在读取歌曲…', busy: true }),
+  ).toHaveProperty('disabled', true);
+  expect(within(transport).getByRole('button', { name: '分轨' })).toHaveProperty('disabled', true);
+  expect(within(workspace).queryByText('正在读取歌曲…')).toBeNull();
+  expect(within(workspace).queryByRole('button', { name: '导出当前工程' })).toBeNull();
   const firstBeat = within(workspace).getByRole('textbox', { name: /第 1 拍和弦/ });
   const secondBeat = within(workspace).getByRole('textbox', { name: /第 2 拍和弦/ });
   expect(firstBeat).toHaveProperty('value', 'Cmaj7');
@@ -177,7 +211,7 @@ it('lists saved transcription projects and opens one only when selected', async 
   expect(document.activeElement).toBe(secondBeat);
   fireEvent.keyDown(secondBeat, { key: 'Delete' });
   expect(secondBeat).toHaveProperty('value', '');
-  click('返回工程列表');
+  await userEvent.click(screen.getByRole('button', { name: '返回歌曲列表' }));
   expect(screen.getByRole('button', { name: /^练习曲/ })).toBeTruthy();
   expect(screen.queryByRole('region', { name: '扒歌工作区' })).toBeNull();
 });
@@ -246,11 +280,8 @@ it('splits a score at a measure, names both sides, and merges without changing c
   const user = userEvent.setup();
   const initial: transcriptionProjects.Project = {
     id: 'section-test',
-    name: '练习曲',
     audioName: '练习曲.wav',
-    audioFingerprint: '4:00000000',
     duration: 10,
-    position: 0,
     updatedAt: 0,
     analysis: {
       ...transcriptionProjects.EMPTY_BEAT_GRID,
@@ -266,14 +297,12 @@ it('splits a score at a measure, names both sides, and merges without changing c
     const [project, setProject] = useState(initial);
     return (
       <SongWorkspace
-        song={{ project, audio: null }}
+        song={{
+          project,
+          directory: {} as FileSystemDirectoryHandle,
+          audio: null as unknown as Blob,
+        }}
         onUpdate={(_, changes) => setProject((previous) => ({ ...previous, ...changes }))}
-        sourcePending={false}
-        sourcePermission={false}
-        sourceError=""
-        onChooseAudio={vi.fn()}
-        onPermitAudio={vi.fn()}
-        playOnLoad={false}
       />
     );
   }
@@ -416,19 +445,17 @@ it('seeks by measure, uses Space for playback, and replaces the score only when 
     playing: false,
     loadError: '',
     playError: '',
-    commitPosition: 0,
     seek,
     toggle,
   });
   render(
     <SongWorkspace
       song={{
+        directory: {} as FileSystemDirectoryHandle,
         audio: new Blob(['audio']),
         project: {
           id: 'measure-shortcut',
-          name: '练习曲',
           audioName: '练习曲.mp3',
-          audioFingerprint: '12:87654321',
           duration: 3,
           analysis: {
             mode: 'basic',
@@ -439,17 +466,10 @@ it('seeks by measure, uses Space for playback, and replaces the score only when 
               { id: 3, time: 1.5, chord: '' },
             ],
           },
-          position: 0,
           updatedAt: 1000,
         },
       }}
       onUpdate={onUpdate}
-      sourcePending={false}
-      sourcePermission={false}
-      sourceError=""
-      onChooseAudio={vi.fn()}
-      onPermitAudio={vi.fn()}
-      playOnLoad={false}
     />,
   );
 
@@ -561,19 +581,17 @@ it('previews basic analysis from an enhanced score and only saves it when applie
     playing: false,
     loadError: '',
     playError: '',
-    commitPosition: 0,
     seek: vi.fn(),
     toggle: vi.fn(),
   });
   render(
     <SongWorkspace
       song={{
+        directory: {} as FileSystemDirectoryHandle,
         audio: new Blob(['audio']),
         project: {
           id: 'enhanced-song',
-          name: '练习曲',
           audioName: '练习曲.mp3',
-          audioFingerprint: '12:87654321',
           duration: 3,
           analysis: {
             mode: 'enhanced',
@@ -584,17 +602,10 @@ it('previews basic analysis from an enhanced score and only saves it when applie
             ],
             downbeatIds: [2],
           },
-          position: 0,
           updatedAt: 1000,
         },
       }}
       onUpdate={onUpdate}
-      sourcePending={false}
-      sourcePermission={false}
-      sourceError=""
-      onChooseAudio={vi.fn()}
-      onPermitAudio={vi.fn()}
-      playOnLoad={false}
     />,
   );
 
