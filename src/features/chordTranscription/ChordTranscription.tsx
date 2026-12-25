@@ -160,7 +160,7 @@ function WorkspaceLibrary() {
         ref={input}
         type="file"
         hidden
-        accept="audio/*,.flac,.m4a,.opus,.wav,.mp3"
+        accept="audio/*,.flac,.m4a,.opus,.wav,.mp3,.ncm"
         aria-label="本地音频文件"
         onChange={(e) => {
           const file = e.target.files?.[0];

@@ -2,6 +2,7 @@ import { METERS, MIN_BEAT_GAP } from './score';
 import type { Beat, Score } from './score';
 import type { Mix } from './listening';
 import { stems } from './stemWave';
+import { decodeNcm } from './ncm';
 
 export const ANALYSIS_LABELS = {
   basic: '基础分析',
@@ -209,6 +210,13 @@ export async function loadSong(root: Directory, id: string): Promise<Song> {
 export async function importSong(root: Directory, file: File) {
   const ext = file.name.match(/\.([a-z0-9]+)$/i)?.[1];
   if (!file.size || !ext) throw Error('请选择有效音频文件');
+  let audioData: Blob = file;
+  let audioExt = ext;
+  if (ext.toLowerCase() === 'ncm') {
+    const decoded = await decodeNcm(file);
+    audioData = decoded.audio;
+    audioExt = decoded.ext;
+  }
   const base =
     file.name
       .slice(0, -ext.length - 1)
@@ -223,12 +231,12 @@ export async function importSong(root: Directory, file: File) {
   if (!(await directory.keys().next()).done) throw Error('目录已存在，请刷新后重试');
   const project: Project = {
     id,
-    audioName: 'original.' + ext,
+    audioName: 'original.' + audioExt,
     duration: 0,
     analysis: null,
     updatedAt: Date.now(),
   };
-  await writeFile(directory, project.audioName, file);
+  await writeFile(directory, project.audioName, audioData);
   await saveProject(directory, project);
   return loadSong(root, id);
 }
