@@ -1,3 +1,4 @@
+import { KeyControl } from './KeyControl';
 import { ModelHint } from './ModelHint';
 import { StemMixer } from './StemMixer';
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
@@ -411,6 +412,12 @@ export function SongWorkspace({
         >
           节拍
         </button>
+        <KeyControl
+          key={id}
+          audio={available ? decoded : null}
+          value={project.songKey}
+          onChange={(songKey) => update({ songKey })}
+        />
       </div>
       {available && mixerOpen && (
         <div id={mixerId}>

@@ -30,6 +30,7 @@ export interface Project {
   mix?: Mix;
   duration: number;
   analysis: Analysis | null;
+  songKey?: string;
   sections?: SongSection[];
   updatedAt: number;
 }
@@ -65,6 +66,11 @@ function validProject(value: unknown): value is Project {
   ) {
     return false;
   }
+  if (
+    p.songKey !== undefined &&
+    (typeof p.songKey !== 'string' || !/^[A-G][#b♯♭]? [大小]调$/.test(p.songKey))
+  )
+    return false;
   if (p.sections !== undefined && !validSections(p.sections, p.duration)) return false;
   const { analysis } = p;
   return (
@@ -177,8 +183,8 @@ export async function readFile(dir: Directory, name: string) {
 async function readProject(dir: Directory): Promise<Project> {
   const data = JSON.parse(await (await readFile(dir, 'project.json')).text());
   if (!validProject(data)) throw Error('歌曲信息损坏');
-  const { audioName, mix, duration, analysis, sections, updatedAt } = data;
-  return { id: dir.name, audioName, mix, duration, analysis, sections, updatedAt };
+  const { audioName, mix, duration, analysis, sections, songKey, updatedAt } = data;
+  return { id: dir.name, audioName, mix, duration, analysis, sections, songKey, updatedAt };
 }
 
 export async function listProjects(root: Directory) {

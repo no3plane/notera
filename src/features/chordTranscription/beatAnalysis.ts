@@ -1,12 +1,4 @@
-function monoSamples(audio: AudioBuffer): Float32Array<ArrayBuffer> {
-  const pcm = new Float32Array(audio.length);
-  for (let channel = 0; channel < audio.numberOfChannels; channel++) {
-    const samples = audio.getChannelData(channel);
-    for (let i = 0; i < pcm.length; i++) pcm[i] += samples[i] / audio.numberOfChannels;
-  }
-  return pcm;
-}
-
+import { monoSamples, runAudioAnalysis } from './audioAnalysis';
 export function analyzeBeats(audio: AudioBuffer, signal: AbortSignal): Promise<number[]> {
   return new Promise((resolve, reject) => {
     if (signal.aborted) {
@@ -77,50 +69,11 @@ export async function analyzeEnhancedBeats(
   signal: AbortSignal,
   onProgress: (message: string) => void,
 ): Promise<EnhancedBeatScores> {
-  const sampleRate = 22050;
-  let pcm = monoSamples(audio);
-  if (audio.sampleRate !== sampleRate) {
-    const context = new OfflineAudioContext(
-      1,
-      Math.round((audio.length * sampleRate) / audio.sampleRate),
-      sampleRate,
-    );
-    const mono = context.createBuffer(1, audio.length, audio.sampleRate);
-    mono.copyToChannel(pcm, 0);
-    const source = context.createBufferSource();
-    source.buffer = mono;
-    source.connect(context.destination);
-    source.start();
-    pcm = (await context.startRendering()).getChannelData(0).slice();
-  }
-  signal.throwIfAborted();
-
-  return new Promise((resolve, reject) => {
-    const worker = new Worker(new URL('./beatThis.worker.ts', import.meta.url), { type: 'module' });
-    const finish = () => {
-      signal.removeEventListener('abort', abort);
-      worker.terminate();
-    };
-    const abort = () => {
-      finish();
-      reject(signal.reason);
-    };
-    const fail = () => {
-      finish();
-      reject(new Error('增强节拍分析失败'));
-    };
-    signal.addEventListener('abort', abort, { once: true });
-    worker.onerror = fail;
-    worker.onmessage = ({ data }) => {
-      if (data.progress) {
-        onProgress(data.progress);
-      } else if (data.failed) {
-        fail();
-      } else {
-        finish();
-        resolve(data);
-      }
-    };
-    worker.postMessage(pcm, [pcm.buffer]);
-  });
+  return runAudioAnalysis(
+    audio,
+    signal,
+    onProgress,
+    () => new Worker(new URL('./beatThis.worker.ts', import.meta.url), { type: 'module' }),
+    '增强节拍分析失败',
+  );
 }

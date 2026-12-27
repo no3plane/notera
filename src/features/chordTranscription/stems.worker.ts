@@ -1,7 +1,6 @@
-import { loadAsset, stemModel } from './modelAssets';
+import { loadAsset, stemModel, loadOnnxRuntime } from './modelAssets';
 import { stemWave } from './stemWave';
 
-const runtime = 'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.31.1/dist/';
 const library = 'https://cdn.jsdelivr.net/npm/demucs-web@1.0.2/+esm';
 const progress = (progress: string) => self.postMessage({ progress });
 
@@ -16,10 +15,7 @@ self.onmessage = async ({
     async function run(adapter?: GPUAdapter) {
       const label = adapter ? 'GPU 优先' : 'CPU';
       progress(label + ' · 正在初始化分轨模型…');
-      const url = runtime + (adapter ? 'ort.webgpu.bundle.min.mjs' : 'ort.wasm.bundle.min.mjs');
-      const ort = await import(/* @vite-ignore */ url);
-      ort.env.wasm.wasmPaths = runtime;
-      ort.env.wasm.numThreads = 1;
+      const ort = await loadOnnxRuntime(adapter ? 'webgpu' : 'wasm');
       if (adapter) ort.env.webgpu.adapter = adapter;
       const processor = new DemucsProcessor({
         ort,

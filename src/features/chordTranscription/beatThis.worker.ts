@@ -1,8 +1,7 @@
-import { beatModel, beatFilters, loadAsset } from './modelAssets';
+import { beatModel, beatFilters, loadAsset, loadOnnxRuntime } from './modelAssets';
 import FFT from 'music-tempo/src/FFT.js';
 import { BEAT_THIS_WINDOW_FRAMES, beatThisWindows } from './beatThisWindows';
 
-const runtime = 'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.31.1/dist/';
 // Match the log-mel input documented by huggingface.co/musetric/beat-this-onnx.
 const frameSize = 1024;
 const hop = 441; // 20 ms at 22,050 Hz.
@@ -42,10 +41,7 @@ function logMel(pcm: Float32Array, filters: Float32Array) {
 self.onmessage = async ({ data: pcm }: MessageEvent<Float32Array>) => {
   try {
     if (pcm.length < hop) throw new Error('Audio is too short');
-    const moduleUrl = runtime + 'ort.webgpu.bundle.min.mjs';
-    const ort = await import(/* @vite-ignore */ moduleUrl);
-    ort.env.wasm.wasmPaths = runtime;
-    ort.env.wasm.numThreads = 1;
+    const ort = await loadOnnxRuntime('webgpu');
     const [model, filterBytes] = await Promise.all([
       loadAsset(beatModel, () => self.postMessage({ progress: '正在下载分析模型（约 220 MB）…' })),
       loadAsset(beatFilters),

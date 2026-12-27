@@ -1180,3 +1180,9 @@
     padding-inline: 6px;
   }
 }
+
+.transcription-transport .song-key {
+  padding-inline: 8px;
+  white-space: nowrap;
+  font-weight: 600;
+}
