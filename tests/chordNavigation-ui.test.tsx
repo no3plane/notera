@@ -166,7 +166,7 @@ it('lists saved transcription projects and opens one only when selected', async 
     directory: {} as FileSystemDirectoryHandle,
     audio: null as unknown as Blob,
   });
-  vi.spyOn(transcriptionProjects, 'saveProject').mockResolvedValue(undefined);
+  const save = vi.spyOn(transcriptionProjects, 'saveProject').mockResolvedValue(undefined);
   history.replaceState(null, '', '/?practice=transcription');
   render(<App />);
   await waitFor(() => expect(list).toHaveBeenCalled());
@@ -201,7 +201,10 @@ it('lists saved transcription projects and opens one only when selected', async 
   expect(document.activeElement).toBe(firstBeat);
   expect(within(workspace).queryByText('✓ 已保存')).toBeNull();
   await userEvent.keyboard('Dm7');
+  expect(save).not.toHaveBeenCalled();
   expect(await within(workspace).findByText('✓ 已保存')).toBeTruthy();
+  expect(save).toHaveBeenCalledTimes(1);
+  expect(save.mock.calls[0][1].analysis?.beats[0].chord).toBe('Dm7');
   expect(firstBeat).toHaveProperty('value', 'Dm7');
   for (const key of ['Enter', 'ArrowUp', 'ArrowDown']) {
     expect(fireEvent.keyDown(firstBeat, { key })).toBe(true);
@@ -214,9 +217,27 @@ it('lists saved transcription projects and opens one only when selected', async 
   expect(document.activeElement).toBe(secondBeat);
   fireEvent.keyDown(secondBeat, { key: 'Delete' });
   expect(secondBeat).toHaveProperty('value', '');
+  expect(save).toHaveBeenCalledTimes(1);
+  save.mockRejectedValueOnce(new Error('write failed'));
+  await userEvent.click(screen.getByRole('button', { name: '返回歌曲列表' }));
+  expect(save).toHaveBeenCalledTimes(2);
+  expect(save.mock.calls[1][1].analysis?.beats[1].chord).toBe('');
+  expect(await within(workspace).findByText('保存失败')).toBeTruthy();
+  await userEvent.click(within(workspace).getByRole('button', { name: '重试' }));
+  expect(save).toHaveBeenCalledTimes(3);
+  expect(save.mock.calls[2][1].analysis).toEqual(save.mock.calls[1][1].analysis);
   await userEvent.click(screen.getByRole('button', { name: '返回歌曲列表' }));
   expect(screen.getByRole('button', { name: /^练习曲/ })).toBeTruthy();
   expect(screen.queryByRole('region', { name: '扒歌工作区' })).toBeNull();
+
+  fireEvent.click(screen.getByRole('button', { name: /^练习曲/ }));
+  const beat = await screen.findByRole('textbox', { name: /第 1 拍和弦/ });
+  fireEvent.change(beat, { target: { value: 'G7' } });
+  expect(save).toHaveBeenCalledTimes(3);
+  click('音程');
+  await act(async () => {});
+  expect(save).toHaveBeenCalledTimes(4);
+  expect(save.mock.calls[3][1].analysis?.beats[0].chord).toBe('G7');
 });
 
 it('seeks when pressing a beat while focusing only selects the input text', async () => {

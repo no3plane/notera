@@ -46,8 +46,40 @@ function WorkspaceLibrary() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [warning, setWarning] = useState('');
-  const [status, setStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
+  const [status, setStatus] = useState<'idle' | 'pending' | 'saving' | 'saved' | 'error'>('idle');
   const [savingTracks, setSavingTracks] = useState(false);
+  const current = useRef<Song | null>(null);
+  const writes = useRef(Promise.resolve(true));
+  const saveTimer = useRef<number | undefined>(undefined);
+
+  const flush = useCallback(() => {
+    const next = current.current;
+    if (!next || saveTimer.current === undefined) return writes.current;
+    window.clearTimeout(saveTimer.current);
+    saveTimer.current = undefined;
+    setStatus('saving');
+    // Serialize writes and skip snapshots superseded while waiting.
+    writes.current = writes.current.then(async () => {
+      if (current.current !== next) return false;
+      try {
+        await saveProject(next.directory, next.project);
+        if (current.current === next) setStatus('saved');
+        return true;
+      } catch {
+        if (current.current === next) setStatus('error');
+        return false;
+      }
+    });
+    return writes.current;
+  }, []);
+
+  useEffect(
+    () => () => {
+      void flush();
+    },
+    [flush],
+  );
+
   useEffect(() => {
     if (savingTracks || status !== 'saved') return;
     const timer = window.setTimeout(() => setStatus('idle'), 1600);
@@ -57,15 +89,14 @@ function WorkspaceLibrary() {
   useEffect(() => {
     if (!savingTracks && (status === 'idle' || status === 'saved')) return;
     const warn = (event: BeforeUnloadEvent) => {
+      void flush();
       event.preventDefault();
       event.returnValue = true;
     };
     window.addEventListener('beforeunload', warn);
     return () => window.removeEventListener('beforeunload', warn);
-  }, [savingTracks, status]);
+  }, [savingTracks, status, flush]);
   const input = useRef<HTMLInputElement>(null);
-  const current = useRef<Song | null>(null);
-  const writes = useRef(Promise.resolve());
   const heading = useRef<HTMLHeadingElement>(null);
   useLayoutEffect(() => {
     heading.current?.focus({ preventScroll: true });
@@ -131,27 +162,25 @@ function WorkspaceLibrary() {
     });
   }
 
-  const update = useCallback((id: string, changes: Partial<Project>) => {
-    const prev = current.current;
-    if (!prev || prev.project.id !== id) return;
-    const next = { ...prev, project: { ...prev.project, ...changes, updatedAt: Date.now() } };
-    current.current = next;
-    setSong(next);
-    setStatus('saving');
-    // Serialize writes and skip superseded snapshots.
-    writes.current = writes.current.then(async () => {
-      if (current.current !== next) return;
-      try {
-        await saveProject(next.directory, next.project);
-        if (current.current === next) setStatus('saved');
-      } catch {
-        if (current.current === next) setStatus('error');
-      }
-    });
-  }, []);
+  const update = useCallback(
+    (id: string, changes: Partial<Project>) => {
+      const prev = current.current;
+      if (!prev || prev.project.id !== id) return;
+      const next = { ...prev, project: { ...prev.project, ...changes, updatedAt: Date.now() } };
+      current.current = next;
+      setSong(next);
+      setStatus('pending');
+      window.clearTimeout(saveTimer.current);
+      saveTimer.current = window.setTimeout(flush, 500);
+    },
+    [flush],
+  );
 
-  function close() {
+  async function close() {
     if (status === 'error' && !confirm('有未保存的修改，仍要离开吗？')) return;
+    const snapshot = current.current;
+    if (saveTimer.current !== undefined && (!(await flush()) || current.current !== snapshot))
+      return;
     current.current = null;
     setStatus('idle');
     setSong(null);
@@ -186,7 +215,15 @@ function WorkspaceLibrary() {
             <p>
               {status === 'error' ? (
                 <span role="alert" className="transcription-save-error">
-                  保存失败 <button onClick={() => update(song.project.id, {})}>重试</button>
+                  保存失败{' '}
+                  <button
+                    onClick={() => {
+                      update(song.project.id, {});
+                      void flush();
+                    }}
+                  >
+                    重试
+                  </button>
                 </span>
               ) : (
                 <span
@@ -196,7 +233,7 @@ function WorkspaceLibrary() {
                 >
                   {savingTracks
                     ? '正在保存分轨…'
-                    : status === 'saving'
+                    : status === 'saving' || status === 'pending'
                       ? '保存中…'
                       : status === 'saved'
                         ? '✓ 已保存'
