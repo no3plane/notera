@@ -9,12 +9,6 @@ import {
   snapDownbeats,
 } from '../src/features/chordTranscription/score';
 
-import {
-  previewHalfTempo,
-  restoreHalfTempoBeats,
-} from '../src/features/chordTranscription/halfTempo';
-import type { ChordDecision } from '../src/features/chordTranscription/halfTempo';
-
 it('reuses model scores to include weaker peaks or apply a stricter beat threshold', () => {
   const scores = new Float32Array(24).fill(-5);
   scores[2] = -1;
@@ -95,54 +89,5 @@ describe('chord transcription score', () => {
     expect(regrouped[1].beats[0]).toEqual(beats[3]);
     expect(beatIndexAt(beats, 0.09)).toBe(-1);
     expect(beats[beatIndexAt(beats, 1.84)]).toEqual(beats[3]);
-  });
-});
-
-describe('half-tempo calibration', () => {
-  it('previews both phases using the existing uneven timestamps', () => {
-    const beats = detectedBeats([0.12, 0.4, 0.71, 0.98, 1.32, 1.62, 1.94], 3);
-    const odd = previewHalfTempo(beats, 1, new Map());
-    const even = previewHalfTempo(beats, 0, new Map());
-    expect(odd.beats).toEqual([beats[1], beats[3], beats[5]]);
-    expect(even.beats).toEqual([beats[0], beats[2], beats[4], beats[6]]);
-  });
-
-  it('requires individual decisions, reserves blank destinations, and restores moved notes on undo', () => {
-    const beats = detectedBeats([0.12, 0.4, 0.71, 0.98, 1.32, 1.62, 1.94], 3);
-    beats[1].chord = 'Cmaj7';
-    beats[3].chord = 'iiø7';
-    beats[4].chord = 'G/B';
-    beats[5].chord = 'Dm';
-    const [early, cm, shared, ii, occupied, dm, late] = beats.map((beat) => beat.id);
-    const choices = new Map<number, ChordDecision>([
-      [cm, shared],
-      [ii, shared],
-      [dm, 'remove'],
-    ]);
-    const conflict = previewHalfTempo(beats, 0, choices);
-    expect(conflict.conflicts.map(({ decision }) => decision)).toEqual([
-      shared,
-      undefined,
-      'remove',
-    ]);
-    expect(conflict.conflicts[1].destinations).toEqual([]);
-
-    choices.set(cm, early);
-    const resolved = previewHalfTempo(beats, 0, choices);
-    expect(resolved.conflicts.map(({ decision }) => decision)).toEqual([early, shared, 'remove']);
-    expect(resolved.beats.map(({ id, chord }) => [id, chord])).toEqual([
-      [early, 'Cmaj7'],
-      [shared, 'iiø7'],
-      [occupied, 'G/B'],
-      [late, ''],
-    ]);
-    const editedAfterApplying = resolved.beats.map((beat) =>
-      beat.id === late || beat.id === early ? { ...beat, chord: 'Am' } : beat,
-    );
-    expect(restoreHalfTempoBeats(beats, editedAfterApplying, resolved.movedChords)).toEqual([
-      { ...beats[0], chord: 'Am' },
-      ...beats.slice(1, -1),
-      { ...beats[6], chord: 'Am' },
-    ]);
   });
 });

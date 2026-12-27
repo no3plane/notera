@@ -499,30 +499,22 @@ it('seeks by measure, uses Space for playback, and replaces the score only when 
   const calibration = screen.getByRole('button', { name: '节拍' });
   expect(screen.queryByRole('heading', { name: '和弦谱' })).toBeNull();
   expect(screen.queryByRole('combobox', { name: '拍号' })).toBeNull();
-  expect(screen.queryByRole('button', { name: '增强分析' })).toBeNull();
-  expect(screen.queryByRole('button', { name: '基础分析' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'AI智能识别' })).toBeNull();
+  expect(screen.queryByRole('button', { name: '快速识别' })).toBeNull();
   act(() => calibration.focus());
   await user.keyboard(' ');
   expect(calibration.getAttribute('aria-expanded')).toBe('true');
   expect(toggle).toHaveBeenCalledTimes(2);
 
-  await user.click(screen.getByRole('button', { name: '节拍减半' }));
-  const preview = screen.getByRole('region', { name: /节拍减半预览/ });
-  expect(within(preview).queryByRole('button', { name: '试听两小节' })).toBeNull();
-  await user.click(screen.getByRole('button', { name: '播放' }));
-  expect(toggle).toHaveBeenCalledTimes(3);
-  await user.click(within(preview).getByRole('button', { name: '取消' }));
+  expect(screen.getByText(/当前：快速识别/)).toBeTruthy();
 
   const panel = within(screen.getByRole('region', { name: '节拍' }));
-  const meter = panel.getByRole('combobox', { name: '拍号' });
-  expect(meter).toHaveProperty('value', '2/4');
-  await user.selectOptions(meter, '3/4');
-  expect(onUpdate).toHaveBeenCalledExactlyOnceWith('measure-shortcut', {
-    analysis: expect.objectContaining({ mode: 'basic', meter: '3/4' }),
-  });
-  onUpdate.mockClear();
-  expect(panel.getByRole('button', { name: '基础分析' })).toBeTruthy();
-  await user.click(panel.getByRole('button', { name: '增强分析' }));
+  expect(panel.queryByRole('combobox', { name: '拍号' })).toBeNull();
+  expect(panel.queryByRole('button', { name: '减半' })).toBeNull();
+  expect(panel.getByRole('button', { name: '快速识别' })).toBeTruthy();
+  const enhanced = panel.getByRole('button', { name: 'AI智能识别' });
+  expect(await within(enhanced).findByText('首次使用需下载约 220 MB 的模型。')).toBeTruthy();
+  await user.click(panel.getByRole('button', { name: 'AI智能识别' }));
   await user.click(await panel.findByRole('button', { name: '取消' }));
   expect(onUpdate).not.toHaveBeenCalled();
   expect(screen.getByRole('textbox', { name: '第 1 小节第 1 拍和弦' })).toHaveProperty(
@@ -530,13 +522,19 @@ it('seeks by measure, uses Space for playback, and replaces the score only when 
     'Cmaj7',
   );
 
-  await user.click(panel.getByRole('button', { name: '增强分析' }));
-  const apply = await panel.findByRole('button', { name: '应用到谱面' });
+  await user.click(panel.getByRole('button', { name: 'AI智能识别' }));
+  const apply = await panel.findByRole('button', { name: '使用此结果' });
+  expect(panel.getByText('AI智能识别完成')).toBeTruthy();
+  expect(panel.queryByRole('slider')).toBeNull();
+  await user.click(panel.getByRole('button', { name: '调整节拍' }));
+  expect(panel.getAllByRole('slider')).toHaveLength(2);
+  expect(panel.queryByRole('combobox', { name: '拍号' })).toBeNull();
+  expect(panel.queryByRole('button', { name: '减半' })).toBeNull();
   expect(panel.getByText(/清除已填和弦/)).toBeTruthy();
   expect(onUpdate).not.toHaveBeenCalled();
   await user.click(apply);
   expect(confirm).not.toHaveBeenCalled();
-  expect(calibration.getAttribute('aria-expanded')).toBe('true');
+  expect(calibration.getAttribute('aria-expanded')).toBe('false');
   expect(onUpdate).toHaveBeenCalledExactlyOnceWith('measure-shortcut', {
     analysis: {
       mode: 'enhanced',
@@ -560,90 +558,174 @@ it('seeks by measure, uses Space for playback, and replaces the score only when 
   expect(screen.queryByText(/181 MB/)).toBeNull();
 });
 
-it('previews basic analysis from an enhanced score and only saves it when applied', async () => {
-  const user = userEvent.setup();
-  const onUpdate = vi.fn();
-  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
-  vi.spyOn(beatAnalysis, 'analyzeBeats')
-    .mockResolvedValueOnce([0.2])
-    .mockResolvedValueOnce([0.2, 0.7]);
-  const adjust = vi.fn();
-  vi.spyOn(transcriptionPlayback, 'usePlayback').mockReturnValue({
-    controls: {
-      listening: { ...initialListening, mode: 'mix' },
-      adjust,
-      separation: { phase: 'ready', message: '' },
-      separate: vi.fn(),
-      cancelSeparation: vi.fn(),
-    },
-    decoded: {} as AudioBuffer,
-    duration: 3,
-    time: 0,
-    playing: false,
-    loadError: '',
-    playError: '',
-    seek: vi.fn(),
-    toggle: vi.fn(),
-  });
-  render(
-    <SongWorkspace
-      song={{
-        directory: {} as FileSystemDirectoryHandle,
-        audio: new Blob(['audio']),
-        project: {
-          id: 'enhanced-song',
-          audioName: '练习曲.mp3',
-          duration: 3,
-          analysis: {
-            mode: 'enhanced',
-            meter: '3/4',
-            beats: [
-              { id: 1, time: 0.5, chord: 'Cmaj7' },
-              { id: 2, time: 1, chord: '' },
-            ],
-            downbeatIds: [2],
+it.each([false, true])(
+  'keeps the draft when the beat popover closes and saves only on apply (compact: %s)',
+  async (compact) => {
+    vi.stubGlobal('matchMedia', () => ({
+      matches: compact,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    }));
+    const user = userEvent.setup();
+    const onUpdate = vi.fn();
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    let finish!: (beats: number[]) => void;
+    const pending = new Promise<number[]>((resolve) => {
+      finish = resolve;
+    });
+    vi.spyOn(beatAnalysis, 'analyzeBeats')
+      .mockResolvedValueOnce([0.2])
+      .mockReturnValueOnce(pending)
+      .mockResolvedValue([0.2, 0.7, 1.2, 1.7, 2.2]);
+    const adjust = vi.fn();
+    vi.spyOn(transcriptionPlayback, 'usePlayback').mockReturnValue({
+      controls: {
+        listening: { ...initialListening, mode: 'mix' },
+        adjust,
+        separation: { phase: 'ready', message: '' },
+        separate: vi.fn(),
+        cancelSeparation: vi.fn(),
+      },
+      decoded: {} as AudioBuffer,
+      duration: 3,
+      time: 0,
+      playing: false,
+      loadError: '',
+      playError: '',
+      seek: vi.fn(),
+      toggle: vi.fn(),
+    });
+    render(
+      <SongWorkspace
+        song={{
+          directory: {} as FileSystemDirectoryHandle,
+          audio: new Blob(['audio']),
+          project: {
+            id: 'enhanced-song',
+            audioName: '练习曲.mp3',
+            duration: 3,
+            analysis: {
+              mode: 'enhanced',
+              meter: '3/4',
+              beats: [
+                { id: 1, time: 0.5, chord: 'Cmaj7' },
+                { id: 2, time: 1, chord: '' },
+              ],
+              downbeatIds: [2],
+            },
+            updatedAt: 1000,
           },
-          updatedAt: 1000,
+        }}
+        onUpdate={onUpdate}
+      />,
+    );
+
+    const more = screen.queryByRole('button', { name: '更多工具' });
+    if (more) {
+      const menu = document.getElementById(more.getAttribute('popovertarget')!)!;
+      // Simulate the native tools menu in jsdom.
+      more.onclick = () => {
+        menu.style.display = 'flex';
+      };
+      Object.assign(menu, {
+        hidePopover: () => {
+          menu.style.display = 'none';
         },
-      }}
-      onUpdate={onUpdate}
-    />,
-  );
+      });
+      await user.click(more);
+    }
+    expect(screen.getByLabelText('贝斯音量')).toBeTruthy();
+    await user.click(
+      within(screen.getByLabelText('歌曲工具')).getByRole('button', { name: '分轨' }),
+    );
+    expect(screen.queryByLabelText('贝斯音量')).toBeNull();
+    expect(adjust).not.toHaveBeenCalled();
+    if (more) await user.click(more);
+    expect(
+      within(screen.getByLabelText('歌曲工具'))
+        .getByRole('button', { name: '分轨' })
+        .getAttribute('aria-expanded'),
+    ).toBe('false');
+    const trigger = screen.getByRole('button', { name: '节拍' });
+    await user.click(trigger);
+    let panel = within(screen.getByRole('region', { name: '节拍' }));
+    const button = () => panel.getByRole('button', { name: '快速识别' });
+    await user.click(button());
+    expect(await panel.findByText('快速识别未找到可用拍点。')).toBeTruthy();
+    expect(screen.getByDisplayValue('Cmaj7')).toBeTruthy();
+    expect(onUpdate).not.toHaveBeenCalled();
 
-  expect(screen.getByLabelText('贝斯音量')).toBeTruthy();
-  await user.click(within(screen.getByLabelText('歌曲工具')).getByRole('button', { name: '分轨' }));
-  expect(screen.queryByLabelText('贝斯音量')).toBeNull();
-  expect(adjust).not.toHaveBeenCalled();
-  expect(
-    within(screen.getByLabelText('歌曲工具'))
-      .getByRole('button', { name: '分轨' })
-      .getAttribute('aria-expanded'),
-  ).toBe('false');
-  await user.click(screen.getByRole('button', { name: '节拍' }));
-  const panel = within(screen.getByRole('region', { name: '节拍' }));
-  const button = () => panel.getByRole('button', { name: '基础分析' });
-  await user.click(button());
-  expect(await panel.findByText('基础分析未找到可用拍点。')).toBeTruthy();
-  expect(screen.getByDisplayValue('Cmaj7')).toBeTruthy();
-  expect(onUpdate).not.toHaveBeenCalled();
+    await user.click(button());
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('region', { name: '节拍' })).toBeNull();
+    await act(async () => finish([0.2, 0.7]));
+    expect(trigger.getAttribute('aria-expanded')).toBe('true');
+    panel = within(screen.getByRole('region', { name: '节拍' }));
+    expect(panel.getByText('快速识别完成')).toBeTruthy();
+    expect(panel.getByRole('button', { name: '使用此结果' })).toBeTruthy();
+    expect(panel.getByText(/清除已填和弦/)).toBeTruthy();
+    await user.click(panel.getByRole('button', { name: '调整节拍' }));
+    expect(panel.getByRole('combobox', { name: '拍号' })).toBeTruthy();
+    await user.click(panel.getByRole('button', { name: '取消' }));
+    expect(onUpdate).not.toHaveBeenCalled();
+    expect(screen.getByDisplayValue('Cmaj7')).toHaveProperty('readOnly', false);
+    await user.click(button());
+    expect(await panel.findByText('快速识别完成')).toBeTruthy();
+    expect(panel.getByText(/播放歌曲/)).toBeTruthy();
+    expect(panel.queryByRole('combobox')).toBeNull();
+    const adjustBeats = () => panel.getByRole('button', { name: '调整节拍' });
+    await user.click(adjustBeats());
+    const halve = () => panel.getByRole('button', { name: '减半' });
+    await user.click(halve());
+    expect(panel.queryByText(/共 \d+ 拍/)).toBeNull();
+    await user.selectOptions(panel.getByRole('combobox', { name: '拍号' }), '6/8');
+    await user.click(panel.getByRole('button', { name: '取消' }));
+    expect(panel.queryByRole('combobox', { name: '拍号' })).toBeNull();
+    expect(panel.queryByRole('button', { name: '减半' })).toBeNull();
+    expect(screen.getByDisplayValue('Cmaj7')).toBeTruthy();
+    expect(onUpdate).not.toHaveBeenCalled();
+    await user.click(button());
+    await panel.findByText('快速识别完成');
+    expect(adjustBeats().getAttribute('aria-expanded')).toBe('false');
+    await user.click(adjustBeats());
+    const meter = await panel.findByRole('combobox', { name: '拍号' });
+    expect(meter).toHaveProperty('value', '3/4');
+    expect(halve().getAttribute('aria-pressed')).toBe('false');
+    await user.click(halve());
+    expect(panel.queryByRole('combobox', { name: '保留拍点' })).toBeNull();
+    await user.selectOptions(meter, '5/4');
+    await user.click(adjustBeats());
+    expect(panel.queryByRole('combobox')).toBeNull();
+    await user.click(adjustBeats());
 
-  await user.click(button());
-  expect(await panel.findByText('基础分析预览，共 2 拍。')).toBeTruthy();
-  expect(panel.getByText(/清除已填和弦/)).toBeTruthy();
-  expect(onUpdate).not.toHaveBeenCalled();
-  await user.click(panel.getByRole('button', { name: '应用到谱面' }));
-  expect(confirm).not.toHaveBeenCalled();
-  expect(onUpdate).toHaveBeenCalledExactlyOnceWith('enhanced-song', {
-    analysis: {
-      mode: 'basic',
-      meter: '3/4',
-      beats: [
-        { id: 1, time: 0.2, chord: '' },
-        { id: 2, time: 0.7, chord: '' },
-      ],
-    },
-  });
-});
+    await user.click(screen.getByRole('button', { name: '播放' }));
+    expect(trigger.getAttribute('aria-expanded')).toBe('true');
+    await user.keyboard('{Escape}');
+    expect(trigger.getAttribute('aria-expanded')).toBe('true');
+    if (more) await user.click(more);
+    await user.click(trigger);
+    expect(trigger.getAttribute('aria-expanded')).toBe('true');
+    expect(halve().getAttribute('aria-pressed')).toBe('true');
+    expect(meter).toHaveProperty('value', '5/4');
+    await user.click(adjustBeats());
+    expect(panel.getByText(/清除已填和弦/)).toBeTruthy();
+    expect(onUpdate).not.toHaveBeenCalled();
+    await user.click(panel.getByRole('button', { name: '使用此结果' }));
+    expect(screen.queryByRole('region', { name: '节拍' })).toBeNull();
+    expect(confirm).not.toHaveBeenCalled();
+    expect(onUpdate).toHaveBeenCalledExactlyOnceWith('enhanced-song', {
+      analysis: {
+        mode: 'basic',
+        meter: '5/4',
+        beats: [
+          { id: 1, time: 0.2, chord: '' },
+          { id: 3, time: 1.2, chord: '' },
+          { id: 5, time: 2.2, chord: '' },
+        ],
+      },
+    });
+  },
+);
 
 it('shares changed keys and voicings between reference, recall and connections', () => {
   render(<App />);

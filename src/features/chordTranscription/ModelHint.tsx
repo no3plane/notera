@@ -18,11 +18,6 @@ export function ModelHint({ kind }: { kind: 'beat' | 'stem' }) {
     };
   }, [asset]);
   if (!missing) return null;
-  return (
-    <p>
-      {kind === 'beat'
-        ? '增强分析需下载约 220 MB 模型。'
-        : '分轨需下载约 181 MB 模型，歌曲在本机分离。'}
-    </p>
-  );
+  if (kind === 'beat') return <span>首次使用需下载约 220 MB 的模型。</span>;
+  return <p>分轨需下载约 181 MB 模型，歌曲在本机分离。</p>;
 }

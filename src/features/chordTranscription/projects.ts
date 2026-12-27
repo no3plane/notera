@@ -5,8 +5,8 @@ import { stems } from './stemWave';
 import { decodeNcm } from './ncm';
 
 export const ANALYSIS_LABELS = {
-  basic: '基础分析',
-  enhanced: '增强分析',
+  basic: '快速识别',
+  enhanced: 'AI智能识别',
 } as const;
 export type AnalysisMode = keyof typeof ANALYSIS_LABELS;
 
