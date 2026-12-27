@@ -94,6 +94,10 @@
   white-space: nowrap;
 }
 
+.transcription-header > .beat-anchor {
+  margin-left: auto;
+}
+
 .transcription-header > p {
   max-width: 100%;
   flex-shrink: 0;
@@ -106,8 +110,26 @@
   overflow-wrap: anywhere;
 }
 
-.transcription-header > p:empty {
-  display: none;
+.song-save-status {
+  min-width: 4.5em;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.song-save-status[data-state='saved'] {
+  color: var(--transcription-accent);
+  animation: save-confirmation 1.5s ease-out forwards;
+}
+
+@keyframes save-confirmation {
+  0%, 80% { opacity: 1; }
+  100% { opacity: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .song-save-status[data-state='saved'] {
+    animation: none;
+  }
 }
 
 .transcription-save-error {

@@ -46,10 +46,16 @@ function WorkspaceLibrary() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [warning, setWarning] = useState('');
-  const [status, setStatus] = useState<'saving' | 'saved' | 'error'>('saved');
+  const [status, setStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
   const [savingTracks, setSavingTracks] = useState(false);
   useEffect(() => {
-    if (!savingTracks && status === 'saved') return;
+    if (savingTracks || status !== 'saved') return;
+    const timer = window.setTimeout(() => setStatus('idle'), 1600);
+    return () => window.clearTimeout(timer);
+  }, [savingTracks, status, song]);
+
+  useEffect(() => {
+    if (!savingTracks && (status === 'idle' || status === 'saved')) return;
     const warn = (event: BeforeUnloadEvent) => {
       event.preventDefault();
       event.returnValue = true;
@@ -121,7 +127,7 @@ function WorkspaceLibrary() {
       const next = await read();
       current.current = next;
       setSong(next);
-      setStatus('saved');
+      setStatus('idle');
     });
   }
 
@@ -147,7 +153,7 @@ function WorkspaceLibrary() {
   function close() {
     if (status === 'error' && !confirm('有未保存的修改，仍要离开吗？')) return;
     current.current = null;
-    setStatus('saved');
+    setStatus('idle');
     setSong(null);
     if (root) void run(() => scan(root));
   }
@@ -178,11 +184,23 @@ function WorkspaceLibrary() {
           backDisabled={savingTracks || status === 'saving'}
           saveStatus={
             <p>
-              {savingTracks && '正在保存分轨…'}
-              {!savingTracks && status === 'saving' && '保存中…'}
-              {status === 'error' && (
+              {status === 'error' ? (
                 <span role="alert" className="transcription-save-error">
                   保存失败 <button onClick={() => update(song.project.id, {})}>重试</button>
+                </span>
+              ) : (
+                <span
+                  role="status"
+                  className="song-save-status"
+                  data-state={savingTracks ? 'saving' : status}
+                >
+                  {savingTracks
+                    ? '正在保存分轨…'
+                    : status === 'saving'
+                      ? '保存中…'
+                      : status === 'saved'
+                        ? '✓ 已保存'
+                        : ''}
                 </span>
               )}
             </p>

@@ -397,6 +397,7 @@ export function SongWorkspace({
             onChange={(songKey) => update({ songKey })}
           />
         </div>
+        {saveStatus}
         <div
           className="beat-anchor"
           ref={toolAnchor}
@@ -596,7 +597,6 @@ export function SongWorkspace({
             </section>
           )}
         </div>
-        {saveStatus}
       </header>
       <div className="transcription-transport" aria-label="播放控制">
         <button

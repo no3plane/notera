@@ -199,7 +199,9 @@ it('lists saved transcription projects and opens one only when selected', async 
   expect(firstBeat).toMatchObject({ selectionStart: 0, selectionEnd: 5 });
   expect(fireEvent.keyDown(firstBeat, { key: 'ArrowRight' })).toBe(true);
   expect(document.activeElement).toBe(firstBeat);
+  expect(within(workspace).queryByText('✓ 已保存')).toBeNull();
   await userEvent.keyboard('Dm7');
+  expect(await within(workspace).findByText('✓ 已保存')).toBeTruthy();
   expect(firstBeat).toHaveProperty('value', 'Dm7');
   for (const key of ['Enter', 'ArrowUp', 'ArrowDown']) {
     expect(fireEvent.keyDown(firstBeat, { key })).toBe(true);
