@@ -169,28 +169,25 @@ function WorkspaceLibrary() {
         }}
       />
       {song ? (
-        <>
-          <header className="transcription-header">
-            <div className="transcription-song">
-              <h2 ref={heading} tabIndex={-1}>
-                {song.project.id}
-              </h2>
-              <p>
-                {savingTracks && '正在保存分轨…'}
-                {!savingTracks && status === 'saving' && '保存中…'}
-                {status === 'error' && (
-                  <span role="alert" className="transcription-save-error">
-                    保存失败 <button onClick={() => update(song.project.id, {})}>重试</button>
-                  </span>
-                )}
-              </p>
-            </div>
-            <button disabled={savingTracks || status === 'saving'} onClick={close}>
-              返回歌曲列表
-            </button>
-          </header>
-          <SongWorkspace onSaving={setSavingTracks} song={song} onUpdate={update} />
-        </>
+        <SongWorkspace
+          onSaving={setSavingTracks}
+          song={song}
+          onUpdate={update}
+          headingRef={heading}
+          onBack={close}
+          backDisabled={savingTracks || status === 'saving'}
+          saveStatus={
+            <p>
+              {savingTracks && '正在保存分轨…'}
+              {!savingTracks && status === 'saving' && '保存中…'}
+              {status === 'error' && (
+                <span role="alert" className="transcription-save-error">
+                  保存失败 <button onClick={() => update(song.project.id, {})}>重试</button>
+                </span>
+              )}
+            </p>
+          }
+        />
       ) : (
         <ProjectLibrary
           projects={projects}

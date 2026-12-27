@@ -43,22 +43,64 @@ it('runs on demand, allows retry, and terminates on song removal', async () => {
   const save = vi.fn();
   const { rerender, unmount } = render(<KeyControl audio={audio} onChange={save} />);
   expect(workers).toHaveLength(0);
-  fireEvent.click(screen.getByText('调性'));
-  expect(screen.getByText('识别中…').hasAttribute('disabled')).toBe(true);
+  fireEvent.pointerDown(screen.getByRole('button', { name: /按住/ }), {
+    button: 0,
+    isPrimary: true,
+  });
+  expect(screen.getByText('识别中…').getAttribute('aria-busy')).toBe('true');
   await waitFor(() => expect(workers).toHaveLength(1));
   expect([...workers[0].postMessage.mock.calls[0][0]]).toEqual([0.5, 1]);
   await act(async () => workers[0].onmessage({ data: { failed: true } }));
   expect(save).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByText('识别失败'));
+  fireEvent.pointerUp(screen.getByText('识别失败'));
+  fireEvent.pointerDown(screen.getByRole('button', { name: /按住/ }), {
+    button: 0,
+    isPrimary: true,
+  });
+  fireEvent.pointerUp(screen.getByText('识别中…'));
   await waitFor(() => expect(workers).toHaveLength(2));
   await act(async () => workers[1].onmessage({ data: 'A 大调' }));
   expect(save).toHaveBeenCalledWith('A 大调');
   rerender(<KeyControl audio={audio} value="A 大调" onChange={save} />);
-  expect(screen.getByRole('status').textContent).toBe('A 大调');
-  expect(screen.queryByRole('button')).toBeNull();
+  expect(screen.queryByText('A 大调')).toBeNull();
+  fireEvent.pointerDown(screen.getByRole('button', { name: /按住/ }), {
+    button: 0,
+    isPrimary: true,
+  });
+  fireEvent.pointerUp(screen.getByText('A 大调'));
+  expect(screen.queryByText('A 大调')).toBeNull();
+  expect(workers).toHaveLength(2);
   rerender(<KeyControl key="next" audio={audio} onChange={save} />);
-  fireEvent.click(screen.getByText('调性'));
+  fireEvent.pointerDown(screen.getByRole('button', { name: /按住/ }), {
+    button: 0,
+    isPrimary: true,
+  });
   await waitFor(() => expect(workers).toHaveLength(3));
   unmount();
   expect(workers[2].terminate).toHaveBeenCalled();
+});
+
+it('keeps cached answers hidden after interrupted holds and song changes', () => {
+  const control = (id: string) => (
+    <KeyControl key={id} audio={null} value="D 小调" onChange={vi.fn()} />
+  );
+  const { rerender } = render(control('first'));
+  const button = screen.getByRole('button', { name: /按住/ });
+  fireEvent.keyDown(button, { key: ' ' });
+  expect(button.textContent).toBe('D 小调');
+  fireEvent.keyUp(button, { key: ' ' });
+  expect(button.getAttribute('aria-label')).toBe('按住看调性');
+  fireEvent.pointerDown(button, { button: 0, isPrimary: true });
+  fireEvent.pointerCancel(button);
+  expect(button.getAttribute('aria-label')).toBe('按住看调性');
+  fireEvent.pointerDown(button, { button: 0, isPrimary: true });
+  fireEvent.blur(window);
+  expect(button.getAttribute('aria-label')).toBe('按住看调性');
+  fireEvent.keyDown(button, { key: 'Enter' });
+  fireEvent(document, new Event('visibilitychange'));
+  expect(button.getAttribute('aria-label')).toBe('按住看调性');
+  fireEvent.pointerDown(button, { button: 0, isPrimary: true });
+  expect(button.textContent).toBe('D 小调');
+  rerender(control('second'));
+  expect(screen.getByRole('button').getAttribute('aria-label')).toBe('按住看调性');
 });

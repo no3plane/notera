@@ -188,7 +188,8 @@ it('lists saved transcription projects and opens one only when selected', async 
   expect(
     within(transport).getByRole('button', { name: '正在读取歌曲…', busy: true }),
   ).toHaveProperty('disabled', true);
-  expect(within(transport).getByRole('button', { name: '分轨' })).toHaveProperty('disabled', true);
+  expect(within(transport).getAllByRole('button')).toHaveLength(1);
+  expect(within(workspace).getByRole('button', { name: '分轨' })).toHaveProperty('disabled', true);
   expect(within(workspace).queryByText('正在读取歌曲…')).toBeNull();
   expect(within(workspace).queryByRole('button', { name: '导出当前工程' })).toBeNull();
   const firstBeat = within(workspace).getByRole('textbox', { name: /第 1 拍和弦/ });
@@ -495,7 +496,7 @@ it('seeks by measure, uses Space for playback, and replaces the score only when 
   expect(screen.queryByRole('button', { name: /扩选|循环所选/ })).toBeNull();
 
   const transport = within(screen.getByLabelText('播放控制'));
-  const calibration = transport.getByRole('button', { name: '节拍' });
+  const calibration = screen.getByRole('button', { name: '节拍' });
   expect(screen.queryByRole('heading', { name: '和弦谱' })).toBeNull();
   expect(screen.queryByRole('combobox', { name: '拍号' })).toBeNull();
   expect(screen.queryByRole('button', { name: '增强分析' })).toBeNull();
@@ -553,9 +554,9 @@ it('seeks by measure, uses Space for playback, and replaces the score only when 
   fireEvent.change(progress, { target: { value: '2.2' } });
   expect(seek).toHaveBeenLastCalledWith(2.2);
   expect(screen.queryByText(/181 MB/)).toBeNull();
-  await user.click(transport.getByRole('button', { name: '分轨' }));
+  await user.click(within(screen.getByLabelText('歌曲工具')).getByRole('button', { name: '分轨' }));
   expect(await screen.findByText(/181 MB/)).toBeTruthy();
-  await user.click(transport.getByRole('button', { name: '分轨' }));
+  await user.click(within(screen.getByLabelText('歌曲工具')).getByRole('button', { name: '分轨' }));
   expect(screen.queryByText(/181 MB/)).toBeNull();
 });
 
@@ -610,11 +611,11 @@ it('previews basic analysis from an enhanced score and only saves it when applie
   );
 
   expect(screen.getByLabelText('贝斯音量')).toBeTruthy();
-  await user.click(within(screen.getByLabelText('播放控制')).getByRole('button', { name: '分轨' }));
+  await user.click(within(screen.getByLabelText('歌曲工具')).getByRole('button', { name: '分轨' }));
   expect(screen.queryByLabelText('贝斯音量')).toBeNull();
   expect(adjust).not.toHaveBeenCalled();
   expect(
-    within(screen.getByLabelText('播放控制'))
+    within(screen.getByLabelText('歌曲工具'))
       .getByRole('button', { name: '分轨' })
       .getAttribute('aria-expanded'),
   ).toBe('false');

@@ -23,6 +23,10 @@ import { usePlayback } from './usePlayback';
 
 interface SongWorkspaceProps {
   song: Song;
+  headingRef?: React.Ref<HTMLHeadingElement>;
+  onBack?: () => void;
+  backDisabled?: boolean;
+  saveStatus?: React.ReactNode;
   onSaving?: (saving: boolean) => void;
   onUpdate: (id: string, changes: Partial<Project>) => void;
 }
@@ -58,6 +62,10 @@ export function SongWorkspace({
   song: { audio, project, directory },
   onUpdate,
   onSaving,
+  headingRef,
+  onBack,
+  backDisabled,
+  saveStatus,
 }: SongWorkspaceProps) {
   const {
     decoded,
@@ -370,6 +378,68 @@ export function SongWorkspace({
 
   return (
     <>
+      <header className="transcription-header" aria-label="歌曲工具">
+        {onBack && (
+          <button
+            className="song-back"
+            type="button"
+            aria-label="返回歌曲列表"
+            title="返回歌曲列表"
+            disabled={backDisabled}
+            onClick={onBack}
+          >
+            <svg
+              width="20"
+              height="20"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.8"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M20 12H4m7-7-7 7 7 7" />
+            </svg>
+          </button>
+        )}
+        <div className="transcription-song">
+          <h2 ref={headingRef} tabIndex={-1} title={id}>
+            {id}
+          </h2>
+          <KeyControl
+            key={id}
+            audio={available ? decoded : null}
+            value={project.songKey}
+            onChange={(songKey) => update({ songKey })}
+          />
+        </div>
+        <SongTools>
+          <button
+            type="button"
+            className="mixer-toggle"
+            disabled={!available}
+            aria-busy={phase === 'processing' || phase === 'syncing'}
+            data-active={controls.listening.mode === 'mix'}
+            aria-expanded={mixerOpen}
+            aria-controls={mixerOpen ? mixerId : undefined}
+            onClick={() => setMixerOpen(!mixerOpen)}
+          >
+            分轨
+          </button>
+          <button
+            type="button"
+            className="transcription-calibration-toggle"
+            disabled={!calibrating && (!available || detecting)}
+            aria-expanded={calibrating}
+            aria-controls={calibrating && available ? calibrationId : undefined}
+            onClick={toggleCalibration}
+          >
+            节拍
+          </button>
+        </SongTools>
+        {saveStatus}
+      </header>
       <div className="transcription-transport" aria-label="播放控制">
         <button
           className="transcription-play"
@@ -390,34 +460,6 @@ export function SongWorkspace({
           <ProgressBar time={time} duration={duration} disabled={!available} seek={seek} />
           <span>{formatTime(duration)}</span>
         </div>
-        <button
-          type="button"
-          className="mixer-toggle"
-          disabled={!available}
-          aria-busy={phase === 'processing' || phase === 'syncing'}
-          data-active={controls.listening.mode === 'mix'}
-          aria-expanded={mixerOpen}
-          aria-controls={mixerOpen ? mixerId : undefined}
-          onClick={() => setMixerOpen(!mixerOpen)}
-        >
-          分轨
-        </button>
-        <button
-          type="button"
-          className="transcription-calibration-toggle"
-          disabled={!calibrating && (!available || detecting)}
-          aria-expanded={calibrating}
-          aria-controls={calibrating && available ? calibrationId : undefined}
-          onClick={toggleCalibration}
-        >
-          节拍
-        </button>
-        <KeyControl
-          key={id}
-          audio={available ? decoded : null}
-          value={project.songKey}
-          onChange={(songKey) => update({ songKey })}
-        />
       </div>
       {available && mixerOpen && (
         <div id={mixerId}>
@@ -659,5 +701,42 @@ function ProgressBar({
         </span>
       )}
     </div>
+  );
+}
+
+function SongTools({ children }: { children: React.ReactNode }) {
+  const [compact, setCompact] = useState(
+    () => window.matchMedia?.('(max-width: 640px)').matches ?? false,
+  );
+  const toolsId = useId();
+  const panel = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const query = window.matchMedia?.('(max-width: 640px)');
+    const resize = () => setCompact(query.matches);
+    query?.addEventListener('change', resize);
+    return () => query?.removeEventListener('change', resize);
+  }, []);
+  if (!compact) return <div className="song-tools">{children}</div>;
+  return (
+    <>
+      <button className="song-more" type="button" aria-label="更多工具" popoverTarget={toolsId}>
+        <svg width="22" height="18" viewBox="0 0 22 18" fill="currentColor" aria-hidden="true">
+          {[4, 11, 18].map((x) => (
+            <circle key={x} cx={x} cy="9" r="1.7" />
+          ))}
+        </svg>
+      </button>
+      <div
+        className="song-tools"
+        id={toolsId}
+        ref={panel}
+        popover="auto"
+        onClick={(event) => {
+          if ((event.target as Element).closest('button')) panel.current?.hidePopover();
+        }}
+      >
+        {children}
+      </div>
+    </>
   );
 }
