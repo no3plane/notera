@@ -23,8 +23,9 @@ it('mixes multiple solos, respects mute and restores levels after bypass', () =>
   render(<Panel />);
   const click = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
   const levels = () => stems.map((id) => level(current.mix, id));
-  expect(screen.queryByRole('slider')).toBeNull();
-  click('分轨');
+  expect(screen.getAllByRole('slider')).toHaveLength(4);
+  expect(screen.getByLabelText('伴奏音量').matches(':disabled')).toBe(true);
+  click('混音');
   expect(screen.getAllByRole('slider')).toHaveLength(4);
   fireEvent.change(screen.getByLabelText('伴奏音量'), { target: { value: '35' } });
   expect(current.mode).toBe('mix');
@@ -36,8 +37,9 @@ it('mixes multiple solos, respects mute and restores levels after bypass', () =>
   expect(levels()).toEqual([1, 0, 0, 0]);
   click('原曲');
   expect(current.mode).toBe('original');
-  expect(screen.queryByRole('slider')).toBeNull();
-  click('分轨');
+  expect(screen.getAllByRole('slider')).toHaveLength(4);
+  expect(screen.getByLabelText('伴奏音量').matches(':disabled')).toBe(true);
+  click('混音');
   expect(levels()).toEqual([1, 0, 0, 0]);
   click('伴奏静音');
   expect(levels()).toEqual([1, 0.35, 0, 0]);
@@ -45,7 +47,7 @@ it('mixes multiple solos, respects mute and restores levels after bypass', () =>
   expect(levels()).toEqual([1, 1, 1, 1]);
 });
 
-it('starts separation from the two mode buttons and permits cancellation during processing', () => {
+it('starts separation from one explicit action and permits cancellation during processing', () => {
   const separate = vi.fn();
   const cancelSeparation = vi.fn();
   const props = {
@@ -55,13 +57,15 @@ it('starts separation from the two mode buttons and permits cancellation during 
     cancelSeparation,
   };
   const { rerender } = render(<StemMixer {...props} separation={{ phase: 'idle', message: '' }} />);
-  expect(screen.getAllByRole('button').map((button) => button.textContent)).toEqual([
-    '原曲',
-    '分轨',
-  ]);
-  fireEvent.click(screen.getByRole('button', { name: '分轨' }));
+  expect(screen.getAllByRole('button').map((button) => button.textContent)).toEqual(['开始分轨']);
+  fireEvent.click(screen.getByRole('button', { name: '开始分轨' }));
   expect(separate).toHaveBeenCalledOnce();
   rerender(<StemMixer {...props} separation={{ phase: 'processing', message: '正在读取歌曲…' }} />);
+  expect(screen.getByRole('progressbar').hasAttribute('value')).toBe(false);
+  rerender(
+    <StemMixer {...props} separation={{ phase: 'processing', message: '正在分离四轨 42%' }} />,
+  );
+  expect(screen.getByRole('progressbar')).toHaveProperty('value', 42);
   fireEvent.click(screen.getByRole('button', { name: '取消分离' }));
   expect(cancelSeparation).toHaveBeenCalledOnce();
 });

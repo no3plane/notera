@@ -1263,62 +1263,65 @@
 .transcription-listen {
   margin-top: 12px;
 }
-.transcription-listen div {
+.mixer-row {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
+  justify-content: space-between;
   gap: 8px;
 }
-.transcription-listen input {
+.mixer-row > button { flex: none; }
+.transcription .listen-reset {
+  background: transparent;
+  border-color: transparent;
+  color: var(--transcription-muted);
+}
+.transcription-listen progress {
+  width: 100%;
+  height: 6px;
   accent-color: var(--green-dark);
 }
-.transcription-listen span {
-  width: 4ch;
-  font-variant-numeric: tabular-nums;
-}
-.transcription-listen .listen-reset,
-.transcription-listen .listen-separate {
-  margin-left: auto;
-}
-.transcription .transcription-listen button[aria-pressed='true'] {
-  color: white;
-  background: var(--green-dark);
-  border-color: var(--green-dark);
-}
-
 .stem-mixer {
-  margin-top: 10px;
-  border-top: 1px solid var(--transcription-line);
-  padding-top: 8px;
-}
-.transcription-listen .stem-strip {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) 4ch auto auto;
-  padding-block: 3px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 32px;
+  min-width: 0;
+  margin: 0;
+  border: 0;
+  border-top: 1px solid var(--transcription-line);
+  padding: 10px 0 0;
+}
+.stem-strip {
+  display: grid;
+  align-items: center;
+  gap: 8px;
+  grid-template-columns: auto minmax(0, 1fr) 5ch auto auto;
   font-variant-numeric: tabular-nums;
 }
 .stem-strip input {
   width: 100%;
   min-width: 0;
   margin: 0;
+  accent-color: var(--green-dark);
 }
-.stem-strip span {
-  text-align: right;
-}
-.stem-strip[data-silent] :is(input, strong, span) {
-  opacity: 0.55;
+.stem-strip span { text-align: right; }
+.stem-mixer:disabled :is(input, strong, span),
+.stem-strip[data-silent] :is(input, strong, span) { opacity: 0.55; }
+.transcription .stem-strip button[aria-pressed='true'] {
+  color: white;
+  background: var(--green-dark);
+  border-color: var(--green-dark);
 }
 .transcription .stem-strip .stem-mute[aria-pressed='true'] {
-  background: #914334;
-  border-color: #914334;
+  color: #903e32;
+  background: #f9e7e3;
+  border-color: #eac4bc;
 }
-@media (max-width: 480px) {
-  .transcription-listen .stem-strip {
-    gap: 5px;
-  }
-  .transcription .stem-strip button {
-    padding-inline: 6px;
-  }
+@container (max-width: 720px) {
+  .stem-mixer { grid-template-columns: minmax(0, 1fr); }
+}
+@container (max-width: 380px) {
+  .stem-strip { gap: 4px; font-size: 13px; }
+  .transcription .stem-strip button { padding-inline: 5px; font-size: 13px; }
 }
 
 .transcription button.song-back {
