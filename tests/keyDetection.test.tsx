@@ -49,16 +49,16 @@ it('runs on demand, allows retry, and terminates on song removal', async () => {
   expect([...workers[0].postMessage.mock.calls[0][0]]).toEqual([0.5, 1]);
   await act(async () => workers[0].onmessage({ data: { failed: true } }));
   expect(save).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByText('识别失败'));
+  fireEvent.click(screen.getByRole('button', { name: '隐藏调性' }));
   fireEvent.click(screen.getByRole('button', { name: '显示调性' }));
-  fireEvent.click(screen.getByText('识别中…'));
+  fireEvent.click(screen.getByRole('button', { name: '隐藏调性' }));
   await waitFor(() => expect(workers).toHaveLength(2));
   await act(async () => workers[1].onmessage({ data: 'A 大调' }));
   expect(save).toHaveBeenCalledWith('A 大调');
   rerender(<KeyControl audio={audio} value="A 大调" onChange={save} />);
   expect(screen.queryByText('A 大调')).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: '显示调性' }));
-  fireEvent.click(screen.getByText('A 大调'));
+  fireEvent.click(screen.getByRole('button', { name: '隐藏调性' }));
   expect(screen.queryByText('A 大调')).toBeNull();
   expect(workers).toHaveLength(2);
   rerender(<KeyControl key="next" audio={audio} onChange={save} />);
@@ -77,7 +77,8 @@ it('toggles the key and editor together and resets on song changes', () => {
   expect(screen.queryByRole('combobox')).toBeNull();
   fireEvent.click(button);
   fireEvent.blur(button);
-  expect(button.textContent).toBe('D 小调');
+  expect(screen.getByRole('status').textContent).toBe('D 小调');
+  expect(button.getAttribute('aria-label')).toBe('隐藏调性');
   expect(screen.getByRole('combobox')).toBeTruthy();
   fireEvent.click(button);
   expect(button.textContent).toBe('调性');
@@ -116,5 +117,6 @@ it('allows a manual correction, keeps the correction visible and supports fresh 
   expect(terminate).toHaveBeenCalledOnce();
   expect(save).toHaveBeenCalledExactlyOnceWith('F♯ 小调');
   rerender(<KeyControl audio={audio} value="F♯ 小调" onChange={save} />);
-  expect(screen.getByRole('button').textContent).toBe('F♯ 小调');
+  expect(screen.getByRole('status').textContent).toBe('F♯ 小调');
+  expect(select.closest('label')?.textContent).toContain('F♯ 小调');
 });

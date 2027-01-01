@@ -394,12 +394,6 @@ export function SongWorkspace({
             <h2 ref={headingRef} tabIndex={-1} title={id}>
               {id}
             </h2>
-            <KeyControl
-              key={id}
-              audio={available ? decoded : null}
-              value={project.songKey}
-              onChange={(songKey) => update({ songKey })}
-            />
           </div>
           {saveStatus}
         </header>
@@ -423,6 +417,12 @@ export function SongWorkspace({
             <ProgressBar time={time} duration={duration} disabled={!available} seek={seek} />
             <span>{formatTime(duration)}</span>
           </div>
+          <KeyControl
+            key={id}
+            audio={available ? decoded : null}
+            value={project.songKey}
+            onChange={(songKey) => update({ songKey })}
+          />
           <button
             type="button"
             className="mixer-toggle"

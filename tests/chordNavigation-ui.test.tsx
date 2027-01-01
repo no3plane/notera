@@ -188,7 +188,11 @@ it('lists saved transcription projects and opens one only when selected', async 
   expect(
     within(transport).getByRole('button', { name: '正在读取歌曲…', busy: true }),
   ).toHaveProperty('disabled', true);
-  expect(within(transport).getAllByRole('button')).toHaveLength(2);
+  expect(within(transport).getAllByRole('button')).toEqual([
+    within(transport).getByRole('button', { name: '正在读取歌曲…' }),
+    within(transport).getByRole('button', { name: '显示调性' }),
+    within(transport).getByRole('button', { name: '分轨' }),
+  ]);
   expect(within(transport).getByRole('button', { name: '分轨' })).toHaveProperty('disabled', true);
   expect(within(workspace).queryByText('正在读取歌曲…')).toBeNull();
   expect(within(workspace).queryByRole('button', { name: '导出当前工程' })).toBeNull();

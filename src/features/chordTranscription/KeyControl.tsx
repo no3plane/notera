@@ -79,18 +79,24 @@ export function KeyControl({ audio, value, onChange }: Props) {
   }
 
   const selected = value?.replace('#', '♯').replace('b', '♭') ?? '';
-  const label = state === 'busy' ? '识别中…' : state === 'failed' ? '识别失败' : value;
+  const label =
+    state === 'busy'
+      ? '识别中…'
+      : state === 'failed'
+        ? selected
+          ? '识别失败，保留 ' + selected
+          : '识别失败'
+        : selected || '选择调性';
   const hint = visible ? '隐藏调性' : '显示调性';
 
   return (
-    <div className="song-key-control">
+    <div className="song-key-control" data-visible={visible}>
       <button
         className="song-key-trigger"
         type="button"
         disabled={!audio && !value}
         aria-expanded={visible}
-        aria-busy={state === 'busy'}
-        aria-label={visible ? hint + '，' + label : hint}
+        aria-label={hint}
         title={hint}
         onClick={toggle}
       >
@@ -113,29 +119,33 @@ export function KeyControl({ audio, value, onChange }: Props) {
             <path d="M2 7.5C5.8 13.2 14.2 13.2 18 7.5M5 10.4l-1.6 2M10 11.8v2.6m5-4 1.6 2" />
           )}
         </svg>
-        {visible ? label : '调性'}
+        {!visible && '调性'}
       </button>
       {visible && (
         <label className="song-key-edit" title="手动修改调性">
+          <span role="status" aria-busy={state === 'busy'}>
+            {label}
+          </span>
           <svg
             aria-hidden="true"
-            width="15"
-            height="15"
-            viewBox="0 0 20 20"
+            width="14"
+            height="14"
+            viewBox="0 0 16 16"
             fill="none"
             stroke="currentColor"
-            strokeWidth="1.5"
+            strokeWidth="1.6"
+            strokeLinecap="round"
             strokeLinejoin="round"
           >
-            <path d="M3 17l1-4L14 3a2.12 2.12 0 0 1 3 3L7 16zM12 5l3 3" />
+            <path d="m4 6 4 4 4-4" />
           </svg>
           <select
             aria-label="手动修改调性"
-            value={selected}
+            value={state === 'idle' ? selected : ''}
             onChange={(event) => choose(event.currentTarget.value)}
           >
             <option value="" disabled>
-              选择调性
+              {state === 'idle' ? '选择调性' : '手动选择调性'}
             </option>
             <option value="detect" disabled={!audio || state === 'busy'}>
               重新自动识别
