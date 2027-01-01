@@ -356,9 +356,8 @@ it('splits a score at a measure, names both sides, and merges without changing c
   await user.tab();
   expect(first).toHaveProperty('value', '主歌');
   expect(second).toHaveProperty('value', '副歌');
-  await user.click(screen.getByRole('button', { name: '段落' }));
   const navigation = within(screen.getByRole('navigation', { name: '段落导航' }));
-  expect(navigation.getByRole('button', { name: '主歌' })).toBeTruthy();
+  expect(navigation.queryByRole('button', { name: '主歌' })).toBeNull();
   expect(navigation.getByRole('button', { name: '副歌' })).toBeTruthy();
 
   await user.click(screen.getByRole('button', { name: '将第 2–3 小节与上一段合并' }));
@@ -373,63 +372,6 @@ it('splits a score at a measure, names both sides, and merges without changing c
     'value',
     'Dm7',
   );
-});
-
-it('jumps the score and playback to a section from the section picker', async () => {
-  const user = userEvent.setup();
-  const onSeek = vi.fn();
-  const props = {
-    measures: [0.5, 2, 4].map((time, index) => ({
-      number: index + 1,
-      start: time,
-      beats: [{ id: index + 1, time, chord: '' }],
-    })),
-    sections: [
-      { time: 2, name: '' },
-      { time: 4, name: '尾奏' },
-    ],
-    activeBeat: null,
-    playing: false,
-    previewing: false,
-    onSelectBeat: vi.fn(),
-    onToggleDownbeat: vi.fn(),
-    onDeleteBeat: vi.fn(),
-    onSeek,
-    onChord: vi.fn(),
-    onToggleSection: vi.fn(),
-    onRenameSection: vi.fn(),
-  };
-  const { container, rerender } = render(<ScoreGrid {...props} />);
-  const trigger = screen.getByRole('button', { name: '段落' });
-  expect(screen.queryByRole('navigation', { name: '段落导航' })).toBeNull();
-  await user.hover(trigger);
-  const navigation = await screen.findByRole('navigation', { name: '段落导航' });
-  expect(navigation.textContent).not.toContain('小节');
-  const first = within(navigation).getByRole('button', { name: '第 1 段' });
-  const last = within(navigation).getByRole('button', { name: '尾奏' });
-  const viewport = container.querySelector<HTMLElement>('.transcription-grid-scroll')!;
-  const section = container.querySelector('[data-section-start="2"]')!;
-  expect(viewport.contains(navigation)).toBe(false);
-  expect(first.getAttribute('aria-current')).toBe('location');
-  viewport.scrollTop = 40;
-  vi.spyOn(viewport, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 100, 300, 200));
-  vi.spyOn(section, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 260, 300, 100));
-
-  await user.click(last);
-  expect(viewport.scrollTop).toBe(200);
-  expect(onSeek).toHaveBeenCalledExactlyOnceWith(4);
-  expect(trigger.getAttribute('aria-expanded')).toBe('false');
-  expect(document.activeElement).toBe(trigger);
-  await user.keyboard('{Enter}');
-  const lastAgain = screen.getByRole('button', { name: '尾奏' });
-  const second = screen.getByRole('button', { name: '第 2 段' });
-  expect(lastAgain.getAttribute('aria-current')).toBe('location');
-
-  rerender(<ScoreGrid {...props} activeBeat={2} playing />);
-  expect(second.getAttribute('aria-current')).toBe('location');
-  expect(lastAgain.hasAttribute('aria-current')).toBe(false);
-  await user.keyboard('{Escape}');
-  expect(trigger.getAttribute('aria-expanded')).toBe('false');
 });
 
 it('keeps the playing measure below its sticky section title', () => {
@@ -517,9 +459,23 @@ it('seeks by measure, uses Space for playback, and replaces the score only when 
   );
 
   const tools = within(screen.getByLabelText('歌曲工具'));
-  const picker = tools.getByRole('button', { name: '段落' });
-  await user.click(picker);
-  expect(tools.getByRole('navigation', { name: '段落导航' })).toBeTruthy();
+  expect(tools.queryByRole('button', { name: '段落' })).toBeNull();
+  const navigation = screen.getByRole('navigation', { name: '段落导航' });
+  expect(screen.getByLabelText('播放控制').contains(navigation)).toBe(true);
+  const chorus = within(navigation).getByRole('button', { name: '副歌' });
+  expect(chorus.style.left).toBe('50%');
+  await user.hover(chorus);
+  expect(screen.getByRole('tooltip').textContent).toBe('副歌');
+  await user.unhover(chorus);
+  expect(screen.queryByRole('tooltip')).toBeNull();
+  const viewport = document.querySelector<HTMLElement>('.transcription-grid-scroll')!;
+  const section = viewport.querySelector('[data-section-start="1"]')!;
+  vi.spyOn(viewport, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 100, 300, 200));
+  vi.spyOn(section, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 260, 300, 100));
+  await user.click(chorus);
+  expect(seek).toHaveBeenCalledExactlyOnceWith(1.5);
+  expect(viewport.scrollTop).toBe(160);
+  seek.mockClear();
   expect(screen.queryByRole('button', { name: '歌词' })).toBeNull();
   await user.click(screen.getByRole('button', { name: '旋律谱' }));
   expect(tools.queryByRole('button', { name: '段落' })).toBeNull();

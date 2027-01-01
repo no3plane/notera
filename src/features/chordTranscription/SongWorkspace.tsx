@@ -5,7 +5,7 @@ import { StemMixer } from './StemMixer';
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { analyzeBeats, analyzeEnhancedBeats, beatPeakTimes } from './beatAnalysis';
 import type { EnhancedBeatScores } from './beatAnalysis';
-import { ScoreGrid } from './ScoreGrid';
+import { ScoreGrid, sectionStartsFor } from './ScoreGrid';
 import {
   beatIndexAt,
   detectedBeats,
@@ -120,7 +120,6 @@ export function SongWorkspace({
   const hasResult = analysisDraft !== null;
   const enhancedDescriptionId = useId();
   const calibrationId = useId();
-  const [sectionTools, setSectionTools] = useState<HTMLDivElement | null>(null);
   const [melodyTools, setMelodyTools] = useState<HTMLDivElement | null>(null);
   const beatPanel = useRef<HTMLElement>(null);
   const beatButton = useRef<HTMLButtonElement>(null);
@@ -204,6 +203,25 @@ export function SongWorkspace({
       }),
     [displayBeats, displayMeter, displayDownbeatIds, usesDetectedMeasures],
   );
+  const scoreRef = useRef<HTMLElement>(null);
+  const markers = useMemo(
+    () =>
+      [...sectionStartsFor(measures, sections)].map(([start, section], index) => ({
+        start,
+        time: measures[start].start,
+        name: section.name || `第 ${index + 1} 段`,
+      })),
+    [measures, sections],
+  );
+  function jumpToSection(start: number) {
+    const viewport = scoreRef.current?.querySelector('.transcription-grid-scroll');
+    const section = viewport?.querySelector(`[data-section-start="${start}"]`);
+    if (viewport && section) {
+      viewport.scrollTop +=
+        section.getBoundingClientRect().top - viewport.getBoundingClientRect().top;
+    }
+    seek(measures[start].start);
+  }
   const activeBeat = available ? (displayBeats[beatIndexAt(displayBeats, time)]?.id ?? null) : null;
   const update = useCallback((changes: Partial<Project>) => onUpdate(id, changes), [id, onUpdate]);
 
@@ -443,7 +461,14 @@ export function SongWorkspace({
             </button>
             <div className="transcription-clock" aria-label="播放时间">
               <strong>{formatTime(time)}</strong>
-              <ProgressBar time={time} duration={duration} disabled={!available} seek={seek} />
+              <ProgressBar
+                time={time}
+                duration={duration}
+                disabled={!available}
+                seek={seek}
+                markers={markers}
+                jump={jumpToSection}
+              />
               <span>{formatTime(duration)}</span>
             </div>
           </div>
@@ -498,7 +523,6 @@ export function SongWorkspace({
               </button>
             ))}
           </div>
-          {!melody && <div className="section-tools" ref={setSectionTools} />}
           {melody ? (
             <div className="melody-tools" ref={setMelodyTools} />
           ) : (
@@ -709,7 +733,7 @@ export function SongWorkspace({
         />
       )}
       {!melody && (
-        <section className="transcription-score" aria-label="和弦谱">
+        <section ref={scoreRef} className="transcription-score" aria-label="和弦谱">
           {!analysisDraft && !analyzing && notice && (
             <p className="transcription-feedback" role="status">
               {notice}
@@ -717,8 +741,6 @@ export function SongWorkspace({
           )}
           {measures.length > 0 ? (
             <ScoreGrid
-              sectionTools={sectionTools}
-              calibrating={calibrating}
               songTitle={songTitle}
               measures={measures}
               sections={sections}
@@ -753,6 +775,8 @@ export function SongWorkspace({
 }
 
 function ProgressBar({
+  markers,
+  jump,
   time,
   duration,
   disabled,
@@ -762,8 +786,13 @@ function ProgressBar({
   duration: number;
   disabled: boolean;
   seek: (seconds: number) => void;
+  markers: { start: number; time: number; name: string }[];
+  jump: (start: number) => void;
 }) {
   const [hover, setHover] = useState<number | null>(null);
+  const [hoveredStart, setHoveredStart] = useState<number | null>(null);
+  const points = markers.slice(1);
+  const hovered = points.find((point) => point.start === hoveredStart);
   const percent = duration ? (100 * time) / duration : 0;
   return (
     <div className="song-progress">
@@ -788,6 +817,43 @@ function ProgressBar({
         }}
         onPointerLeave={() => setHover(null)}
       />
+      {duration > 0 && markers.length > 1 && (
+        <nav
+          className="progress-markers"
+          aria-label="段落导航"
+          style={{ '--playhead': percent + '%' } as React.CSSProperties}
+        >
+          {points.map((marker, index) => (
+            <button
+              type="button"
+              key={marker.start}
+              disabled={disabled}
+              aria-label={marker.name}
+              data-played={marker.time <= time}
+              onPointerEnter={() => setHoveredStart(marker.start)}
+              onPointerLeave={() => setHoveredStart(null)}
+              onFocus={() => setHoveredStart(marker.start)}
+              onBlur={() => setHoveredStart(null)}
+              aria-current={
+                marker.time <= time &&
+                (index === points.length - 1 || time < points[index + 1].time)
+                  ? 'location'
+                  : undefined
+              }
+              style={{ left: Math.min(100, (marker.time / duration) * 100) + '%' }}
+              onClick={() => jump(marker.start)}
+            />
+          ))}
+        </nav>
+      )}
+      {hovered && duration > 0 && hover === null && (
+        <span
+          role="tooltip"
+          style={{ left: `calc(6px + (100% - 12px) * ${Math.min(1, hovered.time / duration)})` }}
+        >
+          {hovered.name}
+        </span>
+      )}
       {hover !== null && (
         <span aria-hidden="true" style={{ left: hover * 100 + '%' }}>
           {formatTime(hover * duration)}

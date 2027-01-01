@@ -1,4 +1,3 @@
-import { createPortal } from 'react-dom';
 import { memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent } from 'react';
 import { Icon } from '../../components/Icon';
@@ -8,8 +7,6 @@ import type { Beat, Measure } from './score';
 
 interface ScoreGridProps {
   songTitle?: React.ReactNode;
-  sectionTools?: HTMLDivElement | null;
-  calibrating?: boolean;
   measures: Measure[];
   sections: SongSection[];
   beatsPerMeasure?: number;
@@ -25,7 +22,7 @@ interface ScoreGridProps {
   onRenameSection: (time: number, name: string) => void;
 }
 
-function sectionStartsFor(measures: Measure[], sections: SongSection[]) {
+export function sectionStartsFor(measures: Measure[], sections: SongSection[]) {
   const starts = new Map<number, SongSection>();
   if (!sections.length || !measures.length) return starts;
 
@@ -53,8 +50,6 @@ function sectionStartsFor(measures: Measure[], sections: SongSection[]) {
 
 export const ScoreGrid = memo(function ScoreGrid({
   songTitle,
-  sectionTools,
-  calibrating,
   measures,
   sections,
   beatsPerMeasure,
@@ -73,10 +68,10 @@ export const ScoreGrid = memo(function ScoreGrid({
   const grid = useRef<HTMLDivElement>(null);
   const scrollArea = useRef<HTMLDivElement>(null);
   const pendingFocus = useRef<number | null>(null);
-  const [lastSoughtMeasure, setLastSoughtMeasure] = useState<number | null>(null);
   const activeMeasure = measures.findIndex((measure) =>
     measure.beats.some((beat) => beat.id === activeBeat),
   );
+  const [lastSoughtMeasure, setLastSoughtMeasure] = useState<number | null>(null);
   const currentMeasure =
     activeMeasure >= 0
       ? activeMeasure
@@ -94,13 +89,10 @@ export const ScoreGrid = memo(function ScoreGrid({
         start,
         end,
         range: first === last ? measureName(first) : `第 ${first}–${last} 小节`,
-        name: section?.name || `第 ${index + 1} 段`,
         section,
       };
     });
   }, [measures, sections]);
-  const currentSection = groups.find(({ end }) => currentMeasure < end)?.start;
-
   useLayoutEffect(() => {
     const index = pendingFocus.current;
     if (index === null) return;
@@ -125,21 +117,6 @@ export const ScoreGrid = memo(function ScoreGrid({
       viewport.scrollTop += bounds.top - top - 8;
     }
   }, [activeMeasure, playing, groups]);
-
-  function seekToMeasure(measure: Measure) {
-    setLastSoughtMeasure(measure.beats[0].id);
-    onSeek(measure.start);
-  }
-
-  function jumpToSection(start: number) {
-    const viewport = scrollArea.current;
-    const section = grid.current?.querySelector(`[data-section-start="${start}"]`);
-    if (viewport && section) {
-      viewport.scrollTop +=
-        section.getBoundingClientRect().top - viewport.getBoundingClientRect().top;
-    }
-    seekToMeasure(measures[start]);
-  }
 
   function onKeyDown(event: KeyboardEvent<HTMLInputElement>, beatId: number) {
     if (
@@ -169,7 +146,10 @@ export const ScoreGrid = memo(function ScoreGrid({
             role="button"
             tabIndex={0}
             aria-label={`跳到${label}`}
-            onClick={() => seekToMeasure(measure)}
+            onClick={() => {
+              setLastSoughtMeasure(measure.beats[0].id);
+              onSeek(measure.start);
+            }}
           >
             <span>{measure.number}</span>
           </div>
@@ -263,214 +243,69 @@ export const ScoreGrid = memo(function ScoreGrid({
     );
   }
 
-  const picker = groups.length > 1 && (
-    <SectionPicker
-      groups={groups}
-      measures={measures}
-      currentSection={currentSection}
-      calibrating={calibrating}
-      jump={jumpToSection}
-    />
-  );
   return (
-    <>
-      {sectionTools ? createPortal(picker, sectionTools) : sectionTools === undefined && picker}
-      <div className="transcription-grid-scroll" data-grouped={groups.length > 1} ref={scrollArea}>
-        {songTitle}
-        <div className="transcription-grid" ref={grid}>
-          {groups.map(({ start, end, range, section }) => (
-            <div
-              className="transcription-section"
-              key={section?.time ?? 0}
-              data-section-start={start}
-            >
-              {section && (
-                <div className="transcription-section-head">
-                  <Icon name="flag" />
-                  <input
-                    key={section.time}
-                    aria-label={`${range}的段落名称`}
-                    defaultValue={section.name}
-                    placeholder="未命名段落"
-                    size={10}
-                    readOnly={previewing}
-                    onBlur={(event) => {
-                      const field = event.currentTarget;
-                      field.value = field.value.trim();
-                      if (!previewing && field.value !== section.name) {
-                        onRenameSection(section.time, field.value);
-                      }
+    <div className="transcription-grid-scroll" data-grouped={groups.length > 1} ref={scrollArea}>
+      {songTitle}
+      <div className="transcription-grid" ref={grid}>
+        {groups.map(({ start, end, range, section }) => (
+          <div
+            className="transcription-section"
+            key={section?.time ?? 0}
+            data-section-start={start}
+          >
+            {section && (
+              <div className="transcription-section-head">
+                <Icon name="flag" />
+                <input
+                  key={section.time}
+                  aria-label={`${range}的段落名称`}
+                  defaultValue={section.name}
+                  placeholder="未命名段落"
+                  size={10}
+                  readOnly={previewing}
+                  onBlur={(event) => {
+                    const field = event.currentTarget;
+                    field.value = field.value.trim();
+                    if (!previewing && field.value !== section.name) {
+                      onRenameSection(section.time, field.value);
+                    }
+                  }}
+                  onKeyDown={(event) => {
+                    if (event.nativeEvent.isComposing || previewing) return;
+                    if (event.key === 'Escape') event.currentTarget.value = section.name;
+                    else if (event.key !== 'Enter') return;
+                    event.preventDefault();
+                    event.currentTarget.blur();
+                  }}
+                />
+                <span>
+                  {range} · {formatTime(measures[start].start)}
+                </span>
+                {start > 0 && !previewing && (
+                  <button
+                    type="button"
+                    className="transcription-section-merge"
+                    aria-label={`将${range}与上一段合并`}
+                    onClick={(event) => {
+                      if (event.detail === 0) pendingFocus.current = start;
+                      onToggleSection(section.time);
                     }}
-                    onKeyDown={(event) => {
-                      if (event.nativeEvent.isComposing || previewing) return;
-                      if (event.key === 'Escape') event.currentTarget.value = section.name;
-                      else if (event.key !== 'Enter') return;
-                      event.preventDefault();
-                      event.currentTarget.blur();
-                    }}
-                  />
-                  <span>
-                    {range} · {formatTime(measures[start].start)}
-                  </span>
-                  {start > 0 && !previewing && (
-                    <button
-                      type="button"
-                      className="transcription-section-merge"
-                      aria-label={`将${range}与上一段合并`}
-                      onClick={(event) => {
-                        if (event.detail === 0) pendingFocus.current = start;
-                        onToggleSection(section.time);
-                      }}
-                    >
-                      合并到上一段
-                    </button>
-                  )}
-                </div>
-              )}
-              <div className="transcription-section-measures">
-                {measures
-                  .slice(start, end)
-                  .map((measure, offset) =>
-                    renderMeasure(measure, start + offset, Boolean(section && offset === 0)),
-                  )}
+                  >
+                    合并到上一段
+                  </button>
+                )}
               </div>
+            )}
+            <div className="transcription-section-measures">
+              {measures
+                .slice(start, end)
+                .map((measure, offset) =>
+                  renderMeasure(measure, start + offset, Boolean(section && offset === 0)),
+                )}
             </div>
-          ))}
-        </div>
+          </div>
+        ))}
       </div>
-    </>
-  );
-});
-
-function SectionPicker({
-  groups,
-  measures,
-  currentSection,
-  calibrating,
-  jump,
-}: {
-  groups: { start: number; name: string }[];
-  measures: Measure[];
-  currentSection?: number;
-  calibrating?: boolean;
-  jump: (start: number) => void;
-}) {
-  const id = useId();
-  const root = useRef<HTMLDivElement>(null);
-  const trigger = useRef<HTMLButtonElement>(null);
-  const navigation = useRef<HTMLElement>(null);
-  const timer = useRef<number | undefined>(undefined);
-  const [open, setOpen] = useState(false);
-
-  function cancel() {
-    window.clearTimeout(timer.current);
-  }
-  function close() {
-    cancel();
-    setOpen(false);
-  }
-  useEffect(() => cancel, []);
-  useEffect(() => {
-    if (calibrating) close();
-  }, [calibrating]);
-  useEffect(() => {
-    if (!open) return;
-    function outside(event: Event) {
-      if (event.target instanceof Node && !root.current?.contains(event.target)) close();
-    }
-    function escape(event: globalThis.KeyboardEvent) {
-      if (event.key !== 'Escape') return;
-      if (root.current?.contains(document.activeElement)) trigger.current?.focus();
-      close();
-    }
-    document.addEventListener('pointerdown', outside);
-    document.addEventListener('focusin', outside);
-    document.addEventListener('keydown', escape);
-    return () => {
-      document.removeEventListener('pointerdown', outside);
-      document.removeEventListener('focusin', outside);
-      document.removeEventListener('keydown', escape);
-    };
-  }, [open]);
-
-  useEffect(() => {
-    if (!open) return;
-    const list = navigation.current;
-    const current = list?.querySelector('[aria-current="location"]');
-    if (!list || !current) return;
-    const bounds = current.getBoundingClientRect();
-    const visible = list.getBoundingClientRect();
-    if (bounds.top < visible.top) list.scrollTop += bounds.top - visible.top;
-    else if (bounds.bottom > visible.bottom) list.scrollTop += bounds.bottom - visible.bottom;
-  }, [open, currentSection, groups]);
-
-  return (
-    <div
-      ref={root}
-      className="section-picker"
-      onPointerEnter={(event) => {
-        cancel();
-        if (!open && !calibrating && event.pointerType === 'mouse')
-          timer.current = window.setTimeout(() => setOpen(true), 150);
-      }}
-      onPointerLeave={() => {
-        cancel();
-        if (!navigation.current?.contains(document.activeElement))
-          timer.current = window.setTimeout(close, 250);
-      }}
-    >
-      <button
-        type="button"
-        className="section-trigger"
-        ref={trigger}
-        aria-expanded={open}
-        aria-controls={open ? id : undefined}
-        onClick={() => {
-          cancel();
-          setOpen(!open);
-        }}
-      >
-        <svg
-          width="17"
-          height="17"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeLinecap="round"
-          aria-hidden="true"
-        >
-          <path strokeWidth="1.8" d="M9 5h12M9 12h12M9 19h12" />
-          <path strokeWidth="3" d="M3 5h.1M3 12h.1M3 19h.1" />
-        </svg>
-        段落
-      </button>
-      {open && (
-        <nav
-          id={id}
-          className="transcription-section-navigation"
-          aria-label="段落导航"
-          ref={navigation}
-          onFocus={cancel}
-        >
-          {groups.map(({ start, name }) => (
-            <button
-              key={start}
-              type="button"
-              aria-current={currentSection === start ? 'location' : undefined}
-              aria-label={name}
-              aria-description={formatTime(measures[start].start)}
-              onClick={() => {
-                jump(start);
-                trigger.current?.focus({ preventScroll: true });
-                close();
-              }}
-            >
-              <span className="transcription-section-link-name">{name}</span>
-              <span>{formatTime(measures[start].start)}</span>
-            </button>
-          ))}
-        </nav>
-      )}
     </div>
   );
-}
+});

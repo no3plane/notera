@@ -518,6 +518,47 @@
   border: 0;
   border-radius: 50%;
 }
+.progress-markers {
+  position: absolute;
+  inset: 0 6px;
+  pointer-events: none;
+  /* Leave the native thumb exposed for dragging, even at a section boundary. */
+  clip-path: polygon(evenodd,
+    -10px 0, calc(100% + 10px) 0, calc(100% + 10px) 100%, -10px 100%, -10px 0,
+    calc(var(--playhead) - 7px) 0, calc(var(--playhead) - 7px) 100%,
+    calc(var(--playhead) + 7px) 100%, calc(var(--playhead) + 7px) 0,
+    calc(var(--playhead) - 7px) 0);
+}
+.transcription .progress-markers button {
+  position: absolute;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 20px;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  pointer-events: auto;
+}
+.progress-markers button::before {
+  content: '';
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: #658571;
+}
+.progress-markers button[data-played='true']::before { background: #f6f8f5; }
+.transcription .progress-markers button:hover:not(:disabled) {
+  background: transparent;
+  transform: translate(-50%, -50%);
+}
+.progress-markers button:is(:hover, :focus-visible)::before {
+  transform: scale(1.5);
+}
+
 .song-progress span {
   width: max-content;
   max-width: min(220px, 100%);
@@ -567,69 +608,6 @@
 
 .transcription-score > .transcription-grid-scroll:first-child > .transcription-song {
   padding-top: 12px;
-}
-
-.section-tools:empty,
-.song-tools .section-trigger[aria-expanded]::after {
-  display: none;
-}
-.section-trigger {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
-.transcription-section-navigation {
-  position: absolute;
-  top: 100%;
-  right: 76px;
-  z-index: 12;
-  width: min(252px, 100%);
-  max-height: min(340px, 45vh);
-  overflow: auto;
-  overscroll-behavior: contain;
-  padding: 5px;
-  border: 1px solid var(--transcription-line);
-  border-radius: 10px;
-  background: var(--white);
-  box-shadow: 0 6px 24px #243b291a;
-}
-@container (max-width: 360px) {
-  .transcription-section-navigation { right: 0; }
-}
-.transcription .transcription-section-navigation button {
-  display: grid;
-  width: 100%;
-  grid-template-columns: 6px 1fr auto;
-  gap: 3px 8px;
-  align-items: center;
-  padding: 8px 10px;
-  border: 0;
-  text-align: left;
-  font-size: 14px;
-  outline-offset: -2px;
-}
-.transcription-section-navigation button::before {
-  content: '';
-  height: 6px;
-  border-radius: 50%;
-}
-.transcription .transcription-section-navigation button[aria-current] {
-  background: #eef5ef;
-  color: var(--transcription-accent);
-}
-.transcription-section-navigation button[aria-current]::before {
-  background: currentColor;
-}
-.transcription-section-navigation span:last-of-type {
-  color: var(--transcription-muted);
-  font-size: 12px;
-  font-weight: 400;
-  font-variant-numeric: tabular-nums;
-}
-.transcription-section-link-name {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 .transcription-grid-scroll {
