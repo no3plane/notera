@@ -188,8 +188,8 @@ it('lists saved transcription projects and opens one only when selected', async 
   expect(
     within(transport).getByRole('button', { name: '正在读取歌曲…', busy: true }),
   ).toHaveProperty('disabled', true);
-  expect(within(transport).getAllByRole('button')).toHaveLength(1);
-  expect(within(workspace).getByRole('button', { name: '分轨' })).toHaveProperty('disabled', true);
+  expect(within(transport).getAllByRole('button')).toHaveLength(2);
+  expect(within(transport).getByRole('button', { name: '分轨' })).toHaveProperty('disabled', true);
   expect(within(workspace).queryByText('正在读取歌曲…')).toBeNull();
   expect(within(workspace).queryByRole('button', { name: '导出当前工程' })).toBeNull();
   const firstBeat = within(workspace).getByRole('textbox', { name: /第 1 拍和弦/ });
@@ -351,12 +351,14 @@ it('splits a score at a measure, names both sides, and merges without changing c
   await user.tab();
   expect(first).toHaveProperty('value', '主歌');
   expect(second).toHaveProperty('value', '副歌');
+  await user.click(screen.getByRole('button', { name: '段落' }));
   const navigation = within(screen.getByRole('navigation', { name: '段落导航' }));
-  expect(navigation.getByRole('button', { name: '主歌 第 1 小节' })).toBeTruthy();
-  expect(navigation.getByRole('button', { name: '副歌 第 2–3 小节' })).toBeTruthy();
+  expect(navigation.getByRole('button', { name: '主歌' })).toBeTruthy();
+  expect(navigation.getByRole('button', { name: '副歌' })).toBeTruthy();
 
   await user.click(screen.getByRole('button', { name: '将第 2–3 小节与上一段合并' }));
   expect(screen.queryByRole('navigation', { name: '段落导航' })).toBeNull();
+  expect(screen.queryByRole('button', { name: '段落' })).toBeNull();
   expect(screen.getByRole('button', { name: '在第 2 小节前分段' })).toBeTruthy();
   expect(screen.getByRole('textbox', { name: '第 1–3 小节的段落名称' })).toHaveProperty(
     'value',
@@ -368,7 +370,7 @@ it('splits a score at a measure, names both sides, and merges without changing c
   );
 });
 
-it('jumps the score and playback to a section from the persistent navigation', async () => {
+it('jumps the score and playback to a section from the section picker', async () => {
   const user = userEvent.setup();
   const onSeek = vi.fn();
   const props = {
@@ -393,10 +395,13 @@ it('jumps the score and playback to a section from the persistent navigation', a
     onRenameSection: vi.fn(),
   };
   const { container, rerender } = render(<ScoreGrid {...props} />);
-  const navigation = screen.getByRole('navigation', { name: '段落导航' });
-  const first = within(navigation).getByRole('button', { name: '第 1 段 第 1 小节' });
-  const second = within(navigation).getByRole('button', { name: '第 2 段 第 2 小节' });
-  const last = within(navigation).getByRole('button', { name: '尾奏 第 3 小节' });
+  const trigger = screen.getByRole('button', { name: '段落' });
+  expect(screen.queryByRole('navigation', { name: '段落导航' })).toBeNull();
+  await user.hover(trigger);
+  const navigation = await screen.findByRole('navigation', { name: '段落导航' });
+  expect(navigation.textContent).not.toContain('小节');
+  const first = within(navigation).getByRole('button', { name: '第 1 段' });
+  const last = within(navigation).getByRole('button', { name: '尾奏' });
   const viewport = container.querySelector<HTMLElement>('.transcription-grid-scroll')!;
   const section = container.querySelector('[data-section-start="2"]')!;
   expect(viewport.contains(navigation)).toBe(false);
@@ -408,11 +413,18 @@ it('jumps the score and playback to a section from the persistent navigation', a
   await user.click(last);
   expect(viewport.scrollTop).toBe(200);
   expect(onSeek).toHaveBeenCalledExactlyOnceWith(4);
-  expect(last.getAttribute('aria-current')).toBe('location');
+  expect(trigger.getAttribute('aria-expanded')).toBe('false');
+  expect(document.activeElement).toBe(trigger);
+  await user.keyboard('{Enter}');
+  const lastAgain = screen.getByRole('button', { name: '尾奏' });
+  const second = screen.getByRole('button', { name: '第 2 段' });
+  expect(lastAgain.getAttribute('aria-current')).toBe('location');
 
   rerender(<ScoreGrid {...props} activeBeat={2} playing />);
   expect(second.getAttribute('aria-current')).toBe('location');
-  expect(last.hasAttribute('aria-current')).toBe(false);
+  expect(lastAgain.hasAttribute('aria-current')).toBe(false);
+  await user.keyboard('{Escape}');
+  expect(trigger.getAttribute('aria-expanded')).toBe('false');
 });
 
 it('keeps the playing measure below its sticky section title', () => {
@@ -456,6 +468,7 @@ it('seeks by measure, uses Space for playback, and replaces the score only when 
     downbeat: new Float32Array(76).fill(-5),
   });
   vi.spyOn(transcriptionPlayback, 'usePlayback').mockReturnValue({
+    playFrom: vi.fn(),
     controls: {
       listening: initialListening,
       adjust: vi.fn(),
@@ -479,6 +492,7 @@ it('seeks by measure, uses Space for playback, and replaces the score only when 
         audio: new Blob(['audio']),
         project: {
           id: 'measure-shortcut',
+          sections: [{ time: 1.5, name: '副歌' }],
           audioName: '练习曲.mp3',
           duration: 3,
           analysis: {
@@ -496,6 +510,22 @@ it('seeks by measure, uses Space for playback, and replaces the score only when 
       onUpdate={onUpdate}
     />,
   );
+
+  const tools = within(screen.getByLabelText('歌曲工具'));
+  const picker = tools.getByRole('button', { name: '段落' });
+  await user.click(picker);
+  expect(tools.getByRole('navigation', { name: '段落导航' })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: '歌词' })).toBeNull();
+  await user.click(screen.getByRole('button', { name: '旋律谱' }));
+  expect(tools.queryByRole('button', { name: '段落' })).toBeNull();
+  const header = within(screen.getByLabelText('歌曲工具'));
+  expect(header.getByRole('button', { name: '歌词' })).toBeTruthy();
+  expect(header.queryByRole('button', { name: '节拍' })).toBeNull();
+  expect(header.queryByRole('button', { name: '更多工具' })).toBeNull();
+  expect(screen.getByRole('button', { name: '搜索歌词' })).toBeTruthy();
+  await user.click(screen.getByRole('button', { name: '和弦谱' }));
+  expect(screen.queryByRole('button', { name: '歌词' })).toBeNull();
+  expect(onUpdate).not.toHaveBeenCalled();
 
   const heading = screen.getByRole('button', { name: '跳到第 1 小节' });
   await user.click(heading);
@@ -575,9 +605,9 @@ it('seeks by measure, uses Space for playback, and replaces the score only when 
   fireEvent.change(progress, { target: { value: '2.2' } });
   expect(seek).toHaveBeenLastCalledWith(2.2);
   expect(screen.queryByText(/181 MB/)).toBeNull();
-  await user.click(within(screen.getByLabelText('歌曲工具')).getByRole('button', { name: '分轨' }));
+  await user.click(within(screen.getByLabelText('播放控制')).getByRole('button', { name: '分轨' }));
   expect(await screen.findByText(/181 MB/)).toBeTruthy();
-  await user.click(within(screen.getByLabelText('歌曲工具')).getByRole('button', { name: '分轨' }));
+  await user.click(within(screen.getByLabelText('播放控制')).getByRole('button', { name: '分轨' }));
   expect(screen.queryByText(/181 MB/)).toBeNull();
 });
 
@@ -602,6 +632,7 @@ it.each([false, true])(
       .mockResolvedValue([0.2, 0.7, 1.2, 1.7, 2.2]);
     const adjust = vi.fn();
     vi.spyOn(transcriptionPlayback, 'usePlayback').mockReturnValue({
+      playFrom: vi.fn(),
       controls: {
         listening: { ...initialListening, mode: 'mix' },
         adjust,
@@ -625,6 +656,7 @@ it.each([false, true])(
           audio: new Blob(['audio']),
           project: {
             id: 'enhanced-song',
+            lyrics: { label: '测试', lrc: '[00:00]练习', shift: 0 },
             audioName: '练习曲.mp3',
             duration: 3,
             analysis: {
@@ -643,29 +675,26 @@ it.each([false, true])(
       />,
     );
 
-    const more = screen.queryByRole('button', { name: '更多工具' });
-    if (more) {
-      const menu = document.getElementById(more.getAttribute('popovertarget')!)!;
-      // Simulate the native tools menu in jsdom.
-      more.onclick = () => {
-        menu.style.display = 'flex';
-      };
-      Object.assign(menu, {
-        hidePopover: () => {
-          menu.style.display = 'none';
-        },
-      });
-      await user.click(more);
-    }
+    const header = within(screen.getByLabelText('歌曲工具'));
+    await user.click(header.getByRole('button', { name: '旋律谱' }));
+    await user.click(header.getByRole('button', { name: '微调' }));
+    expect(screen.getByLabelText('起点提前 0.1 秒')).toBeTruthy();
+    await user.click(header.getByRole('button', { name: '记谱' }));
+    expect(screen.getByLabelText('简谱输入')).toBeTruthy();
+    await user.click(header.getByRole('button', { name: '完成' }));
+    await user.click(header.getByRole('button', { name: '歌词' }));
+    expect(screen.getByRole('button', { name: '搜索歌词' })).toBeTruthy();
+    await user.click(header.getByRole('button', { name: '和弦谱' }));
+    expect(header.queryByRole('button', { name: '歌词' })).toBeNull();
+    expect(screen.queryByRole('button', { name: '更多工具' })).toBeNull();
     expect(screen.getByLabelText('贝斯音量')).toBeTruthy();
     await user.click(
-      within(screen.getByLabelText('歌曲工具')).getByRole('button', { name: '分轨' }),
+      within(screen.getByLabelText('播放控制')).getByRole('button', { name: '分轨' }),
     );
     expect(screen.queryByLabelText('贝斯音量')).toBeNull();
     expect(adjust).not.toHaveBeenCalled();
-    if (more) await user.click(more);
     expect(
-      within(screen.getByLabelText('歌曲工具'))
+      within(screen.getByLabelText('播放控制'))
         .getByRole('button', { name: '分轨' })
         .getAttribute('aria-expanded'),
     ).toBe('false');
@@ -725,7 +754,6 @@ it.each([false, true])(
     expect(trigger.getAttribute('aria-expanded')).toBe('true');
     await user.keyboard('{Escape}');
     expect(trigger.getAttribute('aria-expanded')).toBe('true');
-    if (more) await user.click(more);
     await user.click(trigger);
     expect(trigger.getAttribute('aria-expanded')).toBe('true');
     expect(halve().getAttribute('aria-pressed')).toBe('true');

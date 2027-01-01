@@ -1,3 +1,4 @@
+import { LyricsPanel } from './LyricsPanel';
 import { KeyControl } from './KeyControl';
 import { ModelHint } from './ModelHint';
 import { StemMixer } from './StemMixer';
@@ -63,6 +64,7 @@ export function SongWorkspace({
     playError,
     seek,
     toggle,
+    playFrom,
     controls,
   } = usePlayback(audio, {
     directory,
@@ -70,6 +72,7 @@ export function SongWorkspace({
     mix: project.mix,
     onMix: (mix) => onUpdate(project.id, { mix }),
   });
+  const [melody, setMelody] = useState(false);
   const duration = mediaDuration || project.duration;
   const { id, analysis, sections = NO_SECTIONS } = project;
   const grid = analysis ?? EMPTY_BEAT_GRID;
@@ -89,17 +92,17 @@ export function SongWorkspace({
   const hasResult = analysisDraft !== null;
   const enhancedDescriptionId = useId();
   const calibrationId = useId();
-  const toolAnchor = useRef<HTMLDivElement>(null);
+  const [sectionTools, setSectionTools] = useState<HTMLDivElement | null>(null);
+  const [melodyTools, setMelodyTools] = useState<HTMLDivElement | null>(null);
   const beatPanel = useRef<HTMLElement>(null);
   const beatButton = useRef<HTMLButtonElement>(null);
 
   function focusBeatTrigger() {
-    const more = toolAnchor.current?.querySelector<HTMLButtonElement>('.song-more');
-    (more ?? beatButton.current)?.focus({ preventScroll: true });
+    beatButton.current?.focus({ preventScroll: true });
   }
 
   useEffect(() => {
-    if (!calibrating) return;
+    if (!calibrating || melody) return;
     beatPanel.current?.focus({ preventScroll: true });
     if (hasResult) return;
     function dismiss(event: Event) {
@@ -122,7 +125,7 @@ export function SongWorkspace({
       document.removeEventListener('pointerdown', dismiss);
       document.removeEventListener('keydown', escape);
     };
-  }, [calibrating, hasResult]);
+  }, [calibrating, hasResult, melody]);
   const [notice, setNotice] = useState('');
   const [analysisStatus, setAnalysisStatus] = useState('');
   const [beatThreshold, setBeatThreshold] = useState(50);
@@ -361,67 +364,132 @@ export function SongWorkspace({
 
   return (
     <>
-      <header className="transcription-header" aria-label="歌曲工具">
-        {onBack && (
+      <div className="song-player">
+        <header className="transcription-header" aria-label="歌曲信息">
+          {onBack && (
+            <button
+              className="song-back"
+              type="button"
+              aria-label="返回歌曲列表"
+              title="返回歌曲列表"
+              disabled={backDisabled}
+              onClick={onBack}
+            >
+              <svg
+                width="20"
+                height="20"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.8"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M20 12H4m7-7-7 7 7 7" />
+              </svg>
+            </button>
+          )}
+          <div className="transcription-song">
+            <h2 ref={headingRef} tabIndex={-1} title={id}>
+              {id}
+            </h2>
+            <KeyControl
+              key={id}
+              audio={available ? decoded : null}
+              value={project.songKey}
+              onChange={(songKey) => update({ songKey })}
+            />
+          </div>
+          {saveStatus}
+        </header>
+        <div className="transcription-transport" aria-label="播放控制">
           <button
-            className="song-back"
+            className="transcription-play"
             type="button"
-            aria-label="返回歌曲列表"
-            title="返回歌曲列表"
-            disabled={backDisabled}
-            onClick={onBack}
+            aria-label={playLabel}
+            aria-busy={loading}
+            title={playLabel}
+            disabled={!available}
+            onClick={toggle}
+          >
+            <span
+              aria-hidden="true"
+              className={loading ? 'loading-glyph' : playing ? 'pause-glyph' : 'play-glyph'}
+            />
+          </button>
+          <div className="transcription-clock" aria-label="播放时间">
+            <strong>{formatTime(time)}</strong>
+            <ProgressBar time={time} duration={duration} disabled={!available} seek={seek} />
+            <span>{formatTime(duration)}</span>
+          </div>
+          <button
+            type="button"
+            className="mixer-toggle"
+            disabled={!available}
+            aria-busy={phase === 'processing' || phase === 'syncing'}
+            data-active={controls.listening.mode === 'mix'}
+            aria-expanded={mixerOpen}
+            aria-controls={mixerOpen ? mixerId : undefined}
+            onClick={() => setMixerOpen(!mixerOpen)}
           >
             <svg
-              width="20"
-              height="20"
+              aria-hidden="true"
+              width="16"
+              height="16"
               viewBox="0 0 24 24"
               fill="none"
               stroke="currentColor"
               strokeWidth="1.8"
               strokeLinecap="round"
-              strokeLinejoin="round"
-              aria-hidden="true"
             >
-              <path d="M20 12H4m7-7-7 7 7 7" />
+              <path d="M5 3v9m0 5v4M12 3v4m0 5v9M19 3v11m0 5v2" />
+              <circle cx="5" cy="14.5" r="2.5" />
+              <circle cx="12" cy="9.5" r="2.5" />
+              <circle cx="19" cy="16.5" r="2.5" />
             </svg>
+            分轨
           </button>
-        )}
-        <div className="transcription-song">
-          <h2 ref={headingRef} tabIndex={-1} title={id}>
-            {id}
-          </h2>
-          <KeyControl
-            key={id}
-            audio={available ? decoded : null}
-            value={project.songKey}
-            onChange={(songKey) => update({ songKey })}
-          />
         </div>
-        {saveStatus}
-        <div
-          className="beat-anchor"
-          ref={toolAnchor}
-          data-pending={!calibrating && !!analysisDraft}
-          data-analyzing={!calibrating && analyzing}
-        >
-          <SongTools>
-            <button
-              type="button"
-              className="mixer-toggle"
-              disabled={!available}
-              aria-busy={phase === 'processing' || phase === 'syncing'}
-              data-active={controls.listening.mode === 'mix'}
-              aria-expanded={mixerOpen}
-              aria-controls={mixerOpen ? mixerId : undefined}
-              onClick={() => setMixerOpen(!mixerOpen)}
-            >
-              分轨
-            </button>
+        {available && mixerOpen && (
+          <div id={mixerId}>
+            <StemMixer {...controls} />
+          </div>
+        )}
+      </div>
+      <div
+        className="beat-anchor"
+        aria-label="歌曲工具"
+        data-pending={!calibrating && !!analysisDraft}
+        data-analyzing={!calibrating && analyzing}
+      >
+        <div className="song-tools">
+          <div className="score-switch" role="group" aria-label="谱面类型">
+            {['和弦谱', '旋律谱'].map((label, i) => (
+              <button
+                key={label}
+                type="button"
+                aria-pressed={melody === (i === 1)}
+                onClick={() => {
+                  setMelody(i === 1);
+                  if (i === 1) setCalibrating(false);
+                }}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          {!melody && <div className="section-tools" ref={setSectionTools} />}
+          {melody ? (
+            <div className="melody-tools" ref={setMelodyTools} />
+          ) : (
             <button
               type="button"
               ref={beatButton}
               className="transcription-calibration-toggle"
-              aria-description={analysisDraft ? '分析结果待确认' : analyzing ? '分析中' : undefined}
+              aria-description={
+                analysisDraft ? '分析结果待确认' : analyzing ? '分析中' : undefined
+              }
               disabled={!calibrating && (!available || detecting)}
               aria-expanded={calibrating}
               aria-controls={calibrating && available ? calibrationId : undefined}
@@ -429,240 +497,237 @@ export function SongWorkspace({
             >
               节拍
             </button>
-          </SongTools>
-          {available && calibrating && (
-            <section
-              ref={beatPanel}
-              tabIndex={-1}
-              className="transcription-calibration"
-              id={calibrationId}
-              aria-label="节拍"
-            >
-              {analysisDraft ? (
-                <div className="analysis-result">
-                  <strong role="status">
-                    {analysisPreview
-                      ? `${ANALYSIS_LABELS[analysisDraft.mode]}完成`
-                      : '当前门槛下不足两拍'}
-                  </strong>
-                  <p>
-                    {analysisPreview
-                      ? '播放歌曲，检查高亮的拍点。使用此结果或取消后即可编辑谱面。'
-                      : '请在「调整节拍」中调低拍点筛选门槛。'}
-                  </p>
-                  {hasChords && (
-                    <p className="replacement-warning" id={replacementHintId}>
-                      使用新拍点会清除已填和弦。
-                    </p>
-                  )}
-                  <div className="transcription-calibration-row">
-                    <button
-                      type="button"
-                      className="transcription-primary"
-                      disabled={!analysisPreview}
-                      aria-describedby={hasChords ? replacementHintId : undefined}
-                      onClick={applyAnalysis}
-                    >
-                      使用此结果
-                    </button>
-                    <button
-                      type="button"
-                      className="adjust-beats"
-                      aria-expanded={adjusting}
-                      aria-controls={settingsId}
-                      onClick={() => setAdjusting(!adjusting)}
-                    >
-                      调整节拍
-                    </button>
-                    <button type="button" className="cancel-result" onClick={cancelAnalysis}>
-                      取消
-                    </button>
-                  </div>
-                  <div id={settingsId} hidden={!adjusting}>
-                    {analysisDraft.mode === 'basic' ? (
-                      <div className="basic-preview-settings">
-                        <span>每小节几拍？</span>
-                        <select
-                          aria-label="拍号"
-                          value={displayMeter}
-                          onChange={(event) =>
-                            setAnalysisDraft({
-                              ...analysisDraft,
-                              grid: { ...analysisDraft.grid, meter: event.target.value as Meter },
-                            })
-                          }
-                        >
-                          {(Object.keys(METERS) as Meter[]).map((value) => (
-                            <option key={value}>{value}</option>
-                          ))}
-                        </select>
-                        <span>拍点太密？</span>
-                        <div className="beat-rate" role="group" aria-label="节拍">
-                          {[false, true].map((halfTempo) => (
-                            <button
-                              key={String(halfTempo)}
-                              type="button"
-                              aria-pressed={analysisDraft.halfTempo === halfTempo}
-                              onClick={() => setAnalysisDraft({ ...analysisDraft, halfTempo })}
-                            >
-                              {halfTempo ? '减半' : '原始'}
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-                    ) : (
-                      <div className="beat-thresholds">
-                        {[
-                          {
-                            label: '拍点筛选门槛',
-                            value: beatThreshold,
-                            setValue: setBeatThreshold,
-                          },
-                          {
-                            label: '重拍（小节首拍）门槛',
-                            value: downbeatThreshold,
-                            setValue: setDownbeatThreshold,
-                          },
-                        ].map(({ label, value, setValue }) => (
-                          <label key={label}>
-                            {label} {value} / 100
-                            <input
-                              type="range"
-                              min={20}
-                              max={90}
-                              step={5}
-                              value={value}
-                              onChange={(event) => {
-                                setValue(Number(event.target.value));
-                              }}
-                            />
-                          </label>
-                        ))}
-                        <button
-                          type="button"
-                          disabled={beatThreshold === 50 && downbeatThreshold === 50}
-                          onClick={() => {
-                            setBeatThreshold(50);
-                            setDownbeatThreshold(50);
-                          }}
-                        >
-                          恢复默认门槛
-                        </button>
-                      </div>
-                    )}
-                  </div>
-                </div>
-              ) : analyzing ? (
-                <div className="transcription-calibration-row">
-                  <p role="status">{analysisStatus}</p>
-                  <button type="button" onClick={cancelAnalysis}>
-                    取消分析
-                  </button>
-                </div>
-              ) : (
-                <>
-                  <div className="beat-settings">
-                    <div role="group" aria-label="节拍分析">
-                      <strong>
-                        {beats.length ? '重新分析' : '识别拍点'}
-                        {analysis && <span>当前：{ANALYSIS_LABELS[analysis.mode]}</span>}
-                      </strong>
-                      <button
-                        className="beat-option"
-                        type="button"
-                        aria-label={ANALYSIS_LABELS.basic}
-                        onClick={() => void startAnalysis('basic')}
-                      >
-                        {ANALYSIS_LABELS.basic}
-                        <small>识别拍点，手动指定拍号</small>
-                      </button>
-                      <button
-                        className="beat-option"
-                        type="button"
-                        aria-label={ANALYSIS_LABELS.enhanced}
-                        aria-describedby={enhancedDescriptionId}
-                        onClick={() => void startAnalysis('enhanced')}
-                      >
-                        {ANALYSIS_LABELS.enhanced}
-                        <small id={enhancedDescriptionId}>
-                          自动识别拍点和小节
-                          <ModelHint kind="beat" />
-                        </small>
-                      </button>
-                    </div>
-                  </div>
-                  {analysisStatus && <p role="status">{analysisStatus}</p>}
-                </>
-              )}
-            </section>
           )}
         </div>
-      </header>
-      <div className="transcription-transport" aria-label="播放控制">
-        <button
-          className="transcription-play"
-          type="button"
-          aria-label={playLabel}
-          aria-busy={loading}
-          title={playLabel}
-          disabled={!available}
-          onClick={toggle}
-        >
-          <span
-            aria-hidden="true"
-            className={loading ? 'loading-glyph' : playing ? 'pause-glyph' : 'play-glyph'}
-          />
-        </button>
-        <div className="transcription-clock" aria-label="播放时间">
-          <strong>{formatTime(time)}</strong>
-          <ProgressBar time={time} duration={duration} disabled={!available} seek={seek} />
-          <span>{formatTime(duration)}</span>
-        </div>
+        {!melody && available && calibrating && (
+          <section
+            ref={beatPanel}
+            tabIndex={-1}
+            className="transcription-calibration"
+            id={calibrationId}
+            aria-label="节拍"
+          >
+            {analysisDraft ? (
+              <div className="analysis-result">
+                <strong role="status">
+                  {analysisPreview
+                    ? `${ANALYSIS_LABELS[analysisDraft.mode]}完成`
+                    : '当前门槛下不足两拍'}
+                </strong>
+                <p>
+                  {analysisPreview
+                    ? '播放歌曲，检查高亮的拍点。使用此结果或取消后即可编辑谱面。'
+                    : '请在「调整节拍」中调低拍点筛选门槛。'}
+                </p>
+                {hasChords && (
+                  <p className="replacement-warning" id={replacementHintId}>
+                    使用新拍点会清除已填和弦。
+                  </p>
+                )}
+                <div className="transcription-calibration-row">
+                  <button
+                    type="button"
+                    className="transcription-primary"
+                    disabled={!analysisPreview}
+                    aria-describedby={hasChords ? replacementHintId : undefined}
+                    onClick={applyAnalysis}
+                  >
+                    使用此结果
+                  </button>
+                  <button
+                    type="button"
+                    className="adjust-beats"
+                    aria-expanded={adjusting}
+                    aria-controls={settingsId}
+                    onClick={() => setAdjusting(!adjusting)}
+                  >
+                    调整节拍
+                  </button>
+                  <button type="button" className="cancel-result" onClick={cancelAnalysis}>
+                    取消
+                  </button>
+                </div>
+                <div id={settingsId} hidden={!adjusting}>
+                  {analysisDraft.mode === 'basic' ? (
+                    <div className="basic-preview-settings">
+                      <span>每小节几拍？</span>
+                      <select
+                        aria-label="拍号"
+                        value={displayMeter}
+                        onChange={(event) =>
+                          setAnalysisDraft({
+                            ...analysisDraft,
+                            grid: { ...analysisDraft.grid, meter: event.target.value as Meter },
+                          })
+                        }
+                      >
+                        {(Object.keys(METERS) as Meter[]).map((value) => (
+                          <option key={value}>{value}</option>
+                        ))}
+                      </select>
+                      <span>拍点太密？</span>
+                      <div className="beat-rate" role="group" aria-label="节拍">
+                        {[false, true].map((halfTempo) => (
+                          <button
+                            key={String(halfTempo)}
+                            type="button"
+                            aria-pressed={analysisDraft.halfTempo === halfTempo}
+                            onClick={() => setAnalysisDraft({ ...analysisDraft, halfTempo })}
+                          >
+                            {halfTempo ? '减半' : '原始'}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="beat-thresholds">
+                      {[
+                        {
+                          label: '拍点筛选门槛',
+                          value: beatThreshold,
+                          setValue: setBeatThreshold,
+                        },
+                        {
+                          label: '重拍（小节首拍）门槛',
+                          value: downbeatThreshold,
+                          setValue: setDownbeatThreshold,
+                        },
+                      ].map(({ label, value, setValue }) => (
+                        <label key={label}>
+                          {label} {value} / 100
+                          <input
+                            type="range"
+                            min={20}
+                            max={90}
+                            step={5}
+                            value={value}
+                            onChange={(event) => {
+                              setValue(Number(event.target.value));
+                            }}
+                          />
+                        </label>
+                      ))}
+                      <button
+                        type="button"
+                        disabled={beatThreshold === 50 && downbeatThreshold === 50}
+                        onClick={() => {
+                          setBeatThreshold(50);
+                          setDownbeatThreshold(50);
+                        }}
+                      >
+                        恢复默认门槛
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </div>
+            ) : analyzing ? (
+              <div className="transcription-calibration-row">
+                <p role="status">{analysisStatus}</p>
+                <button type="button" onClick={cancelAnalysis}>
+                  取消分析
+                </button>
+              </div>
+            ) : (
+              <>
+                <div className="beat-settings">
+                  <div role="group" aria-label="节拍分析">
+                    <strong>
+                      {beats.length ? '重新分析' : '识别拍点'}
+                      {analysis && <span>当前：{ANALYSIS_LABELS[analysis.mode]}</span>}
+                    </strong>
+                    <button
+                      className="beat-option"
+                      type="button"
+                      aria-label={ANALYSIS_LABELS.basic}
+                      onClick={() => void startAnalysis('basic')}
+                    >
+                      {ANALYSIS_LABELS.basic}
+                      <small>识别拍点，手动指定拍号</small>
+                    </button>
+                    <button
+                      className="beat-option"
+                      type="button"
+                      aria-label={ANALYSIS_LABELS.enhanced}
+                      aria-describedby={enhancedDescriptionId}
+                      onClick={() => void startAnalysis('enhanced')}
+                    >
+                      {ANALYSIS_LABELS.enhanced}
+                      <small id={enhancedDescriptionId}>
+                        自动识别拍点和小节
+                        <ModelHint kind="beat" />
+                      </small>
+                    </button>
+                  </div>
+                </div>
+                {analysisStatus && <p role="status">{analysisStatus}</p>}
+              </>
+            )}
+          </section>
+        )}
       </div>
-      {available && mixerOpen && (
-        <div id={mixerId}>
-          <StemMixer {...controls} />
-        </div>
-      )}
       {(loadError || playError) && (
         <p className="transcription-feedback" role="alert">
           {loadError || playError}
         </p>
       )}
-      <section className="transcription-score" aria-label="和弦谱">
-        {!analysisDraft && !analyzing && notice && (
-          <p className="transcription-feedback" role="status">
-            {notice}
-          </p>
-        )}
-        {measures.length > 0 ? (
-          <ScoreGrid
-            measures={measures}
-            sections={sections}
-            beatsPerMeasure={usesDetectedMeasures ? undefined : METERS[displayMeter]}
-            activeBeat={activeBeat}
-            playing={playing}
-            previewing={Boolean(analysisDraft || analyzing)}
-            onSelectBeat={selectBeat}
-            onToggleDownbeat={toggleDownbeat}
-            onDeleteBeat={deleteBeat}
-            onSeek={seek}
-            onChord={setChord}
-            onToggleSection={toggleSection}
-            onRenameSection={renameSection}
-          />
-        ) : (
-          <div className="transcription-score-empty">
-            <p role={detecting ? 'status' : undefined}>
-              {detecting
-                ? '正在快速识别拍点…'
-                : available
-                  ? '当前谱面没有拍点。可以打开「节拍」选择分析方式。'
-                  : '和弦格将在音频载入并检测节拍后出现。'}
+      {melody && (
+        <LyricsPanel
+          key={id}
+          practice={{
+            tools: melodyTools,
+            playFrom,
+            playing,
+            seek,
+            toggle,
+            songKey: project.songKey,
+          }}
+          name={id}
+          saved={project.lyrics}
+          save={(lyrics) => update({ lyrics })}
+          time={time}
+          duration={duration}
+          seek={seek}
+        />
+      )}
+      {!melody && (
+        <section className="transcription-score" aria-label="和弦谱">
+          {!analysisDraft && !analyzing && notice && (
+            <p className="transcription-feedback" role="status">
+              {notice}
             </p>
-          </div>
-        )}
-      </section>
+          )}
+          {measures.length > 0 ? (
+            <ScoreGrid
+              sectionTools={sectionTools}
+              calibrating={calibrating}
+              measures={measures}
+              sections={sections}
+              beatsPerMeasure={usesDetectedMeasures ? undefined : METERS[displayMeter]}
+              activeBeat={activeBeat}
+              playing={playing}
+              previewing={Boolean(analysisDraft || analyzing)}
+              onSelectBeat={selectBeat}
+              onToggleDownbeat={toggleDownbeat}
+              onDeleteBeat={deleteBeat}
+              onSeek={seek}
+              onChord={setChord}
+              onToggleSection={toggleSection}
+              onRenameSection={renameSection}
+            />
+          ) : (
+            <div className="transcription-score-empty">
+              <p role={detecting ? 'status' : undefined}>
+                {detecting
+                  ? '正在快速识别拍点…'
+                  : available
+                    ? '当前谱面没有拍点。可以打开「节拍」选择分析方式。'
+                    : '和弦格将在音频载入并检测节拍后出现。'}
+              </p>
+            </div>
+          )}
+        </section>
+      )}
     </>
   );
 }
@@ -709,42 +774,5 @@ function ProgressBar({
         </span>
       )}
     </div>
-  );
-}
-
-function SongTools({ children }: { children: React.ReactNode }) {
-  const [compact, setCompact] = useState(
-    () => window.matchMedia?.('(max-width: 640px)').matches ?? false,
-  );
-  const toolsId = useId();
-  const panel = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const query = window.matchMedia?.('(max-width: 640px)');
-    const resize = () => setCompact(query.matches);
-    query?.addEventListener('change', resize);
-    return () => query?.removeEventListener('change', resize);
-  }, []);
-  if (!compact) return <div className="song-tools">{children}</div>;
-  return (
-    <>
-      <button className="song-more" type="button" aria-label="更多工具" popoverTarget={toolsId}>
-        <svg width="22" height="18" viewBox="0 0 22 18" fill="currentColor" aria-hidden="true">
-          {[4, 11, 18].map((x) => (
-            <circle key={x} cx={x} cy="9" r="1.7" />
-          ))}
-        </svg>
-      </button>
-      <div
-        className="song-tools"
-        id={toolsId}
-        ref={panel}
-        popover="auto"
-        onClick={(event) => {
-          if ((event.target as Element).closest('button')) panel.current?.hidePopover();
-        }}
-      >
-        {children}
-      </div>
-    </>
   );
 }

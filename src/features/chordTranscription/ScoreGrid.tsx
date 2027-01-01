@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom';
 import { memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent } from 'react';
 import { Icon } from '../../components/Icon';
@@ -6,6 +7,8 @@ import { formatTime, measureName } from './score';
 import type { Beat, Measure } from './score';
 
 interface ScoreGridProps {
+  sectionTools?: HTMLDivElement | null;
+  calibrating?: boolean;
   measures: Measure[];
   sections: SongSection[];
   beatsPerMeasure?: number;
@@ -48,6 +51,8 @@ function sectionStartsFor(measures: Measure[], sections: SongSection[]) {
 }
 
 export const ScoreGrid = memo(function ScoreGrid({
+  sectionTools,
+  calibrating,
   measures,
   sections,
   beatsPerMeasure,
@@ -65,7 +70,6 @@ export const ScoreGrid = memo(function ScoreGrid({
   const beatMenuPrefix = useId();
   const grid = useRef<HTMLDivElement>(null);
   const scrollArea = useRef<HTMLDivElement>(null);
-  const navigation = useRef<HTMLElement>(null);
   const pendingFocus = useRef<number | null>(null);
   const [lastSoughtMeasure, setLastSoughtMeasure] = useState<number | null>(null);
   const activeMeasure = measures.findIndex((measure) =>
@@ -103,16 +107,6 @@ export const ScoreGrid = memo(function ScoreGrid({
       ?.querySelector<HTMLElement>(`[data-measure-index="${index}"] .transcription-measure-head`)
       ?.focus({ preventScroll: true });
   }, [groups]);
-
-  useEffect(() => {
-    const list = navigation.current;
-    const current = list?.querySelector('[aria-current="location"]');
-    if (!list || !current) return;
-    const bounds = current.getBoundingClientRect();
-    const visible = list.getBoundingClientRect();
-    if (bounds.top < visible.top) list.scrollTop += bounds.top - visible.top;
-    else if (bounds.bottom > visible.bottom) list.scrollTop += bounds.bottom - visible.bottom;
-  }, [currentSection, groups]);
 
   useEffect(() => {
     if (!playing || !grid.current || grid.current.contains(document.activeElement)) return;
@@ -267,25 +261,19 @@ export const ScoreGrid = memo(function ScoreGrid({
     );
   }
 
+  const picker = groups.length > 1 && (
+    <SectionPicker
+      groups={groups}
+      measures={measures}
+      currentSection={currentSection}
+      calibrating={calibrating}
+      jump={jumpToSection}
+    />
+  );
   return (
     <>
-      {groups.length > 1 && (
-        <nav className="transcription-section-navigation" aria-label="段落导航" ref={navigation}>
-          {groups.map(({ start, name, range, section }) => (
-            <button
-              key={section?.time ?? 0}
-              type="button"
-              aria-current={currentSection === start ? 'location' : undefined}
-              onClick={() => jumpToSection(start)}
-              title={name}
-            >
-              <span className="transcription-section-link-name">{name}</span>{' '}
-              <span className="transcription-section-link-range">{range}</span>
-            </button>
-          ))}
-        </nav>
-      )}
-      <div className="transcription-grid-scroll" ref={scrollArea}>
+      {sectionTools ? createPortal(picker, sectionTools) : sectionTools === undefined && picker}
+      <div className="transcription-grid-scroll" data-grouped={groups.length > 1} ref={scrollArea}>
         <div className="transcription-grid" ref={grid}>
           {groups.map(({ start, end, range, section }) => (
             <div
@@ -350,3 +338,136 @@ export const ScoreGrid = memo(function ScoreGrid({
     </>
   );
 });
+
+function SectionPicker({
+  groups,
+  measures,
+  currentSection,
+  calibrating,
+  jump,
+}: {
+  groups: { start: number; name: string }[];
+  measures: Measure[];
+  currentSection?: number;
+  calibrating?: boolean;
+  jump: (start: number) => void;
+}) {
+  const id = useId();
+  const root = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const navigation = useRef<HTMLElement>(null);
+  const timer = useRef<number | undefined>(undefined);
+  const [open, setOpen] = useState(false);
+
+  function cancel() {
+    window.clearTimeout(timer.current);
+  }
+  function close() {
+    cancel();
+    setOpen(false);
+  }
+  useEffect(() => cancel, []);
+  useEffect(() => {
+    if (calibrating) close();
+  }, [calibrating]);
+  useEffect(() => {
+    if (!open) return;
+    function outside(event: Event) {
+      if (event.target instanceof Node && !root.current?.contains(event.target)) close();
+    }
+    function escape(event: globalThis.KeyboardEvent) {
+      if (event.key !== 'Escape') return;
+      if (root.current?.contains(document.activeElement)) trigger.current?.focus();
+      close();
+    }
+    document.addEventListener('pointerdown', outside);
+    document.addEventListener('focusin', outside);
+    document.addEventListener('keydown', escape);
+    return () => {
+      document.removeEventListener('pointerdown', outside);
+      document.removeEventListener('focusin', outside);
+      document.removeEventListener('keydown', escape);
+    };
+  }, [open]);
+
+  useEffect(() => {
+    if (!open) return;
+    const list = navigation.current;
+    const current = list?.querySelector('[aria-current="location"]');
+    if (!list || !current) return;
+    const bounds = current.getBoundingClientRect();
+    const visible = list.getBoundingClientRect();
+    if (bounds.top < visible.top) list.scrollTop += bounds.top - visible.top;
+    else if (bounds.bottom > visible.bottom) list.scrollTop += bounds.bottom - visible.bottom;
+  }, [open, currentSection, groups]);
+
+  return (
+    <div
+      ref={root}
+      className="section-picker"
+      onPointerEnter={(event) => {
+        cancel();
+        if (!open && !calibrating && event.pointerType === 'mouse')
+          timer.current = window.setTimeout(() => setOpen(true), 150);
+      }}
+      onPointerLeave={() => {
+        cancel();
+        if (!navigation.current?.contains(document.activeElement))
+          timer.current = window.setTimeout(close, 250);
+      }}
+    >
+      <button
+        type="button"
+        className="section-trigger"
+        ref={trigger}
+        aria-expanded={open}
+        aria-controls={open ? id : undefined}
+        onClick={() => {
+          cancel();
+          setOpen(!open);
+        }}
+      >
+        <svg
+          width="17"
+          height="17"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeLinecap="round"
+          aria-hidden="true"
+        >
+          <path strokeWidth="1.8" d="M9 5h12M9 12h12M9 19h12" />
+          <path strokeWidth="3" d="M3 5h.1M3 12h.1M3 19h.1" />
+        </svg>
+        段落
+      </button>
+      {open && (
+        <nav
+          id={id}
+          className="transcription-section-navigation"
+          aria-label="段落导航"
+          ref={navigation}
+          onFocus={cancel}
+        >
+          {groups.map(({ start, name }) => (
+            <button
+              key={start}
+              type="button"
+              aria-current={currentSection === start ? 'location' : undefined}
+              aria-label={name}
+              aria-description={formatTime(measures[start].start)}
+              onClick={() => {
+                jump(start);
+                trigger.current?.focus({ preventScroll: true });
+                close();
+              }}
+            >
+              <span className="transcription-section-link-name">{name}</span>
+              <span>{formatTime(measures[start].start)}</span>
+            </button>
+          ))}
+        </nav>
+      )}
+    </div>
+  );
+}
