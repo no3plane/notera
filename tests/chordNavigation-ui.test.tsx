@@ -608,6 +608,7 @@ it('seeks by measure, uses Space for playback, and replaces the score only when 
   const progress = transport.getByRole('slider', { name: '播放进度' });
   fireEvent.change(progress, { target: { value: '2.2' } });
   expect(seek).toHaveBeenLastCalledWith(2.2);
+  vi.stubGlobal('caches', { open: async () => ({ match: async () => undefined }) });
   expect(screen.queryByText(/181 MB/)).toBeNull();
   await user.click(within(screen.getByLabelText('播放控制')).getByRole('button', { name: '分轨' }));
   expect(await screen.findByText(/181 MB/)).toBeTruthy();
