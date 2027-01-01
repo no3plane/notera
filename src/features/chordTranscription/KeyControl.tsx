@@ -1,6 +1,26 @@
 import { useEffect, useRef, useState } from 'react';
 import { runAudioAnalysis } from './audioAnalysis';
 
+const roots = [
+  'C',
+  'C♯',
+  'D♭',
+  'D',
+  'D♯',
+  'E♭',
+  'E',
+  'F',
+  'F♯',
+  'G♭',
+  'G',
+  'G♯',
+  'A♭',
+  'A',
+  'A♯',
+  'B♭',
+  'B',
+];
+
 interface Props {
   audio: AudioBuffer | null;
   value?: string;
@@ -9,38 +29,21 @@ interface Props {
 
 export function KeyControl({ audio, value, onChange }: Props) {
   const [state, setState] = useState<'idle' | 'busy' | 'failed'>('idle');
-  const [hold, setHold] = useState<number | string | null>(null);
+  const [visible, setVisible] = useState(false);
   const request = useRef<AbortController | null>(null);
 
   useEffect(() => {
     setState('idle');
-    setHold(null);
+    setVisible(false);
     return () => {
       request.current?.abort();
       request.current = null;
     };
   }, [audio]);
 
-  useEffect(() => {
-    const hide = () => setHold(null);
-    window.addEventListener('blur', hide);
-    window.addEventListener('pagehide', hide);
-    document.addEventListener('visibilitychange', hide);
-    return () => {
-      window.removeEventListener('blur', hide);
-      window.removeEventListener('pagehide', hide);
-      document.removeEventListener('visibilitychange', hide);
-    };
-  }, []);
-
-  function begin(input: number | string) {
-    if (hold !== null) return;
-    setHold(input);
-    if (!value) void detect();
-  }
-
-  function release(input: number | string) {
-    setHold((current) => (current === input ? null : current));
+  function toggle() {
+    setVisible(!visible);
+    if (!visible && (!value || state === 'failed')) void detect();
   }
 
   async function detect() {
@@ -56,7 +59,10 @@ export function KeyControl({ audio, value, onChange }: Props) {
         () => new Worker(new URL('./key.worker.ts', import.meta.url), { type: 'module' }),
         '调性识别失败',
       );
-      if (!controller.signal.aborted) onChange(key);
+      if (!controller.signal.aborted) {
+        setState('idle');
+        onChange(key);
+      }
     } catch {
       if (!controller.signal.aborted) setState('failed');
     } finally {
@@ -64,36 +70,53 @@ export function KeyControl({ audio, value, onChange }: Props) {
     }
   }
 
-  const label = value || (state === 'failed' ? '识别失败' : '识别中…');
-  const hint = state === 'failed' ? '按住重试调性识别' : '按住看调性';
+  function choose(key: string) {
+    request.current?.abort();
+    request.current = null;
+    setState('idle');
+    if (key === 'detect') void detect();
+    else onChange(key);
+  }
+
+  const selected = value?.replace('#', '♯').replace('b', '♭') ?? '';
+  const label = state === 'busy' ? '识别中…' : state === 'failed' ? '识别失败' : value;
+  const hint = visible ? '隐藏调性' : '显示调性';
 
   return (
-    <button
-      className="song-key-trigger"
-      type="button"
-      disabled={!audio && !value}
-      data-held={hold !== null}
-      aria-busy={state === 'busy'}
-      aria-label={hold === null ? hint : label}
-      onPointerDown={(event) => {
-        if (event.button !== 0 || event.isPrimary === false) return;
-        event.currentTarget.setPointerCapture?.(event.pointerId);
-        begin(event.pointerId);
-      }}
-      onPointerUp={(event) => release(event.pointerId)}
-      onPointerCancel={(event) => release(event.pointerId)}
-      onLostPointerCapture={(event) => release(event.pointerId)}
-      onContextMenu={(event) => event.preventDefault()}
-      onBlur={() => setHold(null)}
-      onKeyDown={(event) => {
-        if (event.key !== ' ' && event.key !== 'Enter') return;
-        event.preventDefault();
-        if (!event.repeat) begin(event.key);
-      }}
-      onKeyUp={(event) => release(event.key)}
-    >
-      {hold === null ? (
-        <>
+    <div className="song-key-control">
+      <button
+        className="song-key-trigger"
+        type="button"
+        disabled={!audio && !value}
+        aria-expanded={visible}
+        aria-busy={state === 'busy'}
+        aria-label={visible ? hint + '，' + label : hint}
+        title={hint}
+        onClick={toggle}
+      >
+        <svg
+          aria-hidden="true"
+          width="16"
+          height="16"
+          viewBox="0 0 20 20"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.45"
+          strokeLinecap="round"
+        >
+          {visible ? (
+            <>
+              <path d="M2 10C6 4.4 14 4.4 18 10C14 15.6 6 15.6 2 10Z" />
+              <circle cx="10" cy="10" r="2.15" fill="currentColor" stroke="none" />
+            </>
+          ) : (
+            <path d="M2 7.5C5.8 13.2 14.2 13.2 18 7.5M5 10.4l-1.6 2M10 11.8v2.6m5-4 1.6 2" />
+          )}
+        </svg>
+        {visible ? label : '调性'}
+      </button>
+      {visible && (
+        <label className="song-key-edit" title="手动修改调性">
           <svg
             aria-hidden="true"
             width="15"
@@ -101,17 +124,35 @@ export function KeyControl({ audio, value, onChange }: Props) {
             viewBox="0 0 20 20"
             fill="none"
             stroke="currentColor"
-            strokeWidth="1.45"
-            strokeLinecap="round"
+            strokeWidth="1.5"
+            strokeLinejoin="round"
           >
-            <path d="M2 7.5C5.8 13.2 14.2 13.2 18 7.5" />
-            <path d="m5 10.4-1.6 2M10 11.8v2.6m5-4 1.6 2" />
+            <path d="M3 17l1-4L14 3a2.12 2.12 0 0 1 3 3L7 16zM12 5l3 3" />
           </svg>
-          调性
-        </>
-      ) : (
-        label
+          <select
+            aria-label="手动修改调性"
+            value={selected}
+            onChange={(event) => choose(event.currentTarget.value)}
+          >
+            <option value="" disabled>
+              选择调性
+            </option>
+            <option value="detect" disabled={!audio || state === 'busy'}>
+              重新自动识别
+            </option>
+            {['大调', '小调'].map((mode) => (
+              <optgroup key={mode} label={mode}>
+                {roots.map((root) => (
+                  <option key={root} value={root + ' ' + mode}>
+                    {root}
+                    {mode}
+                  </option>
+                ))}
+              </optgroup>
+            ))}
+          </select>
+        </label>
       )}
-    </button>
+    </div>
   );
 }

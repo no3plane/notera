@@ -1350,7 +1350,7 @@
   border-color: transparent;
 }
 .transcription button.song-key-trigger {
-  touch-action: none;
+  touch-action: manipulation;
   user-select: none;
   -webkit-touch-callout: none;
   position: relative;
@@ -1372,33 +1372,40 @@
 .song-key-trigger::before {
   content: '';
   position: absolute;
-  inset: -8px -6px;
+  inset: -8px 0;
 }
 .transcription button.song-key-trigger:hover:not(:disabled) {
   background: transparent;
   color: var(--transcription-accent);
 }
-.transcription button.song-key-trigger[data-held='true'] {
+.transcription button.song-key-trigger[aria-expanded='true'] {
   color: var(--transcription-accent);
   font-weight: 600;
 }
-.song-key-trigger[data-held='false']:not(:disabled)::after {
-  display: none;
-  content: attr(aria-label);
+
+.song-key-control, .song-key-edit {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+}
+.song-key-edit {
+  position: relative;
+  justify-content: center;
+  width: 32px;
+  min-height: 36px;
+  margin-left: 2px;
+  color: var(--transcription-accent);
+  font-size: 12px;
+  border-radius: 6px;
+}
+.song-key-edit:hover { background: var(--transcription-well); }
+.song-key-edit:focus-within { outline: 2px solid var(--green); }
+.transcription .song-key-edit select {
   position: absolute;
-  bottom: calc(100% + 4px);
-  z-index: 4;
-  padding: 4px 8px;
-  border-radius: 5px;
-  background: var(--ink);
-  color: white;
-  pointer-events: none;
-}
-.song-key-trigger[data-held='false']:focus-visible:not(:disabled)::after {
-  display: block;
-}
-@media (hover: hover) {
-  .song-key-trigger[data-held='false']:hover:not(:disabled)::after {
-    display: block;
-  }
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+  font-size: 16px;
 }
