@@ -189,6 +189,7 @@ it('lists saved transcription projects and opens one only when selected', async 
     within(transport).getByRole('button', { name: '正在读取歌曲…', busy: true }),
   ).toHaveProperty('disabled', true);
   expect(within(transport).getAllByRole('button')).toEqual([
+    within(transport).getByRole('button', { name: '返回歌曲列表' }),
     within(transport).getByRole('button', { name: '正在读取歌曲…' }),
     within(transport).getByRole('button', { name: '显示调性' }),
     within(transport).getByRole('button', { name: '分轨' }),
@@ -694,13 +695,19 @@ it.each([false, true])(
     expect(screen.queryByRole('button', { name: '更多工具' })).toBeNull();
     expect(screen.getByLabelText('贝斯音量')).toBeTruthy();
     await user.click(
-      within(screen.getByLabelText('播放控制')).getByRole('button', { name: '分轨' }),
+      within(screen.getByLabelText('播放控制')).getByRole('button', { name: '混音' }),
     );
     expect(screen.queryByLabelText('贝斯音量')).toBeNull();
     expect(adjust).not.toHaveBeenCalled();
+    expect(screen.queryByRole('button', { name: '切回原曲' })).toBeNull();
+    const mixer = within(screen.getByLabelText('播放控制')).getByRole('button', { name: '混音' });
+    await user.click(mixer.querySelector('svg')!);
+    expect(screen.getByLabelText('贝斯音量')).toBeTruthy();
+    await user.click(mixer);
+    expect(adjust).not.toHaveBeenCalled();
     expect(
       within(screen.getByLabelText('播放控制'))
-        .getByRole('button', { name: '分轨' })
+        .getByRole('button', { name: '混音' })
         .getAttribute('aria-expanded'),
     ).toBe('false');
     const trigger = screen.getByRole('button', { name: '节拍' });

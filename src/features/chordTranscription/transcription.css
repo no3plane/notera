@@ -52,20 +52,17 @@
   background: #eef5ef;
 }
 
-.transcription button.transcription-primary,
-.transcription button.transcription-play {
+.transcription button.transcription-primary {
   border-color: var(--ink);
   background: var(--ink);
   color: var(--white);
 }
 
-.transcription button.transcription-primary:hover:not(:disabled),
-.transcription button.transcription-play:hover:not(:disabled) {
+.transcription button.transcription-primary:hover:not(:disabled) {
   background: var(--transcription-accent);
 }
 
-.transcription-header,
-.transcription-transport,
+.player-tools,
 .transcription-calibration-row,
 .transcription-actions {
   display: flex;
@@ -76,31 +73,35 @@
 .song-player {
   container-type: inline-size;
   margin: calc(-1 * var(--workspace-padding)) calc(-1 * var(--workspace-padding)) 0;
-  padding: 14px var(--workspace-padding) 16px;
+  padding: 8px var(--workspace-padding);
   border-radius: 15px 15px 0 0;
   background: #f6f8f5;
 }
 
-.transcription-header {
-  gap: 8px;
-  flex-wrap: wrap;
+.song-tools > .score-switch {
+  flex: none;
+  margin-right: auto;
 }
 
 .transcription-song {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  min-width: 0;
-  flex: 1 1 0;
+  margin-bottom: 12px;
 }
 
 .transcription-song h2 {
-  overflow: hidden;
-  font-size: 20px;
-  font-weight: 630;
-  line-height: 1.35;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  font-size: 16px;
+  line-height: 1.4;
+  font-weight: 550;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+.player-tools {
+  gap: 4px;
+}
+
+.transcription .player-tools .song-key-trigger[aria-expanded='false'],
+.transcription .player-tools .mixer-toggle {
+  padding-inline: 7px;
 }
 
 .beat-anchor {
@@ -108,7 +109,17 @@
   border-bottom: 1px solid var(--transcription-line);
 }
 
-.transcription-header > p {
+.song-player { position: relative; }
+.song-player > p:has(.song-save-status) {
+  position: absolute;
+  top: 0;
+  right: var(--workspace-padding);
+  font-size: 11px;
+  line-height: 1;
+  pointer-events: none;
+}
+.song-player > p {
+  justify-content: flex-end;
   max-width: 100%;
   flex-shrink: 0;
   display: flex;
@@ -377,48 +388,81 @@
 }
 
 .transcription-transport {
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-top: 16px;
+  color: #4f6057;
+  font-size: 14px;
+  font-weight: 400;
+  display: flex;
+  align-items: center;
+  gap: clamp(18px, 3cqi, 36px);
+  min-height: 44px;
   font-variant-numeric: tabular-nums;
 }
+.transcription-transport :is(.song-back, .song-key-trigger, .mixer-toggle) {
+  font-family: inherit;
+  font-size: inherit;
+  font-weight: inherit;
+  color: inherit;
+}
 
-.transcription-transport .transcription-primary {
-  max-width: 100%;
-  overflow-wrap: anywhere;
+@container (min-width: 601px) {
+  /* Account for the transparent space around the play icon. */
+  .song-back + .playback-group {
+    margin-inline-start: -14px;
+  }
+}
+
+.transcription-transport > button,
+.playback-group > button,
+.transcription-transport > .player-tools { flex-shrink: 0; }
+
+.playback-group {
+  display: flex;
+  align-items: center;
+  flex: 1;
+  min-width: 0;
+  gap: 4px;
 }
 
 .transcription-clock {
   display: flex;
+  font-size: 13px;
+  font-weight: 400;
   align-items: center;
   gap: 12px;
   flex: 1 1 0;
   min-width: 0;
-  color: var(--transcription-muted);
 }
 
 .transcription-clock strong {
-  font-weight: 650;
-  color: var(--ink);
+  font-weight: inherit;
 }
 
-.transcription-play {
+.transcription button.transcription-play {
   display: grid;
-  width: 42px;
-  min-height: 38px;
   place-items: center;
+  width: 42px;
+  padding: 0;
+  border-color: transparent;
+  color: var(--transcription-accent);
+  background: transparent;
+}
+
+.transcription button.transcription-play:hover:not(:disabled) {
+  background: radial-gradient(circle, #e0eddf 16px, transparent 17px);
 }
 
 .transcription-play .loading-glyph {
   width: 16px;
   height: 16px;
-  border: 2px solid #ffffff59;
-  border-top-color: white;
+  border: 2px solid #cbdace;
+  border-top-color: currentColor;
   border-right-color: white;
   border-radius: 50%;
 }
 
 @media (prefers-reduced-motion: no-preference) {
+  .mixer-spinner { transform-origin: 12px 12px; }
+  .mixer-spinner,
   .transcription-play .loading-glyph {
     animation: transcription-spin 0.8s linear infinite;
   }
@@ -433,15 +477,15 @@
 .play-glyph {
   width: 0;
   height: 0;
-  border-block: 6px solid transparent;
-  border-left: 9px solid currentColor;
-  margin-left: 2px;
+  border-block: 10px solid transparent;
+  border-left: 16px solid currentColor;
+  margin-left: 3px;
 }
 
 .pause-glyph {
-  width: 10px;
-  height: 12px;
-  border-inline: 3px solid currentColor;
+  width: 14px;
+  height: 18px;
+  border-inline: 5px solid currentColor;
 }
 
 .song-progress {
@@ -475,6 +519,9 @@
   border-radius: 50%;
 }
 .song-progress span {
+  width: max-content;
+  max-width: min(220px, 100%);
+  overflow-wrap: anywhere;
   position: absolute;
   bottom: 100%;
   transform: translateX(-50%);
@@ -485,18 +532,15 @@
   font-size: 12px;
   pointer-events: none;
 }
-.mixer-toggle[aria-busy='true'] {
-  position: relative;
+.transcription .mixer-toggle[data-active='true'] {
+  background: #e9efe7;
+  color: var(--transcription-accent);
 }
-.mixer-toggle[aria-busy='true']::before {
-  content: '';
-  position: absolute;
-  top: 4px;
-  right: 4px;
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--transcription-accent);
+.transcription button.song-key-trigger[aria-expanded='true'] {
+  width: 36px;
+  padding-inline: 0;
+  justify-content: center;
+  align-self: stretch;
 }
 .song-tools button[aria-expanded]::after {
   content: '';
@@ -511,14 +555,18 @@
 .song-tools button[aria-expanded='true']::after {
   transform: rotate(225deg);
 }
-@media (min-width: 641px) {
-  .transcription-clock {
-    margin-inline: 8px;
-  }
-}
 .transcription-score,
 .melody {
   margin-top: 16px;
+}
+
+/* Let the extra opening space scroll away with the song title. */
+.transcription-score:has(> .transcription-grid-scroll:first-child) {
+  margin-top: 4px;
+}
+
+.transcription-score > .transcription-grid-scroll:first-child > .transcription-song {
+  padding-top: 12px;
 }
 
 .section-tools:empty,
@@ -622,6 +670,7 @@
 }
 
 .transcription-section-head {
+  min-height: 26px;
   position: sticky;
   top: 0;
   z-index: 2;
@@ -1242,14 +1291,6 @@
     min-height: 44px;
   }
 
-  .transcription-transport {
-    gap: 5px 8px;
-  }
-
-  .transcription-song h2 {
-    font-size: 20px;
-  }
-
   .transcription-beat input {
     min-height: 44px;
     font-size: 15px;
@@ -1322,16 +1363,21 @@
 @container (max-width: 380px) {
   .stem-strip { gap: 4px; font-size: 13px; }
   .transcription .stem-strip button { padding-inline: 5px; font-size: 13px; }
+  .transcription .player-tools .mixer-toggle { padding-inline: 6px; }
 }
 
 .transcription button.song-back {
-  display: grid;
-  place-items: center;
-  width: 42px;
-  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin-left: -10px;
+  padding: 0 7px;
+  white-space: nowrap;
   border-color: transparent;
   background: transparent;
-  color: var(--transcription-muted);
+}
+.transcription button.song-back:hover:not(:disabled) {
+  background: #e9efe7;
 }
 .transcription button.song-key-trigger {
   touch-action: manipulation;
@@ -1341,8 +1387,7 @@
 }
 .transcription button.song-key-trigger[aria-expanded='true'] {
   color: var(--transcription-accent);
-  padding-inline: 10px;
-  align-self: stretch;
+
 }
 
 .song-lyrics {
@@ -1475,13 +1520,12 @@
   border-radius: 6px;
   background: transparent;
 }
-.song-player button.song-key-trigger:hover:not(:disabled),
-.song-player button.mixer-toggle:hover:not(:disabled) {
+.song-player button.song-key-trigger:hover:not(:disabled) {
   background: #e9efe7;
 }
-.transcription button.mixer-toggle[data-active='true'] {
-  color: var(--transcription-accent);
-  background: var(--soft);
+.song-player .mixer-toggle[aria-expanded='true'],
+.song-player button.mixer-toggle:hover:not(:disabled) {
+  background: #dce8db;
 }
 .transcription .song-tools button[aria-expanded=true] {background:var(--soft);color:var(--green-dark)}
 .phrase-edit {flex-wrap:wrap;}
@@ -1618,17 +1662,10 @@
   position: relative;
   align-self: stretch;
   gap: 6px;
-  padding: 0 9px 0 10px;
-  font-weight: 600;
+  padding: 0 8px;
+  font-weight: inherit;
   border-radius: 6px;
   white-space: nowrap;
-}
-.song-key-edit::before {
-  content: '';
-  position: absolute;
-  left: 0;
-  height: 16px;
-  border-left: 1px solid #c4d3c4;
 }
 .song-player .song-key-control[data-visible='true'] button:hover:not(:disabled),
 .song-key-edit:hover { background: #dce8db; }
@@ -1643,19 +1680,23 @@
   font-size: 16px;
 }
 
-@container (max-width: 500px) {
-  .transcription-clock {
-    flex-basis: calc(100% - 50px);
-    gap: 6px;
+@container (min-width: 561px) {
+  .song-tools .transcription-calibration-toggle {
+    min-width: 80px;
+    justify-content: center;
   }
-  .song-key-control {
-    margin-left: auto;
-  }
+  .song-tools { gap: 8px; }
 }
 
-.transcription-header {container-type:inline-size}
+@container (max-width: 600px) {
+  .transcription-transport { gap: 6px 8px; flex-wrap: wrap; }
+  .transcription button.song-back { margin-inline: -6px 0; }
+  .playback-group { flex-basis: calc(100% - 76px); }
+  .transcription-clock { gap: 6px; }
+  .player-tools { max-width: 100%; margin-left: auto; flex-wrap: wrap; justify-content: flex-end; }
+}
 @container (max-width:780px) {
-  .song-tools {gap:6px}
+  .song-tools {gap:8px}
   .transcription .song-tools button {padding-inline:9px}
 }
 @container (max-width:440px) {
@@ -1665,11 +1706,11 @@
   .transcription .score-switch button {padding:4px 5px;min-height:30px}
   .song-tools button[aria-expanded]::after {display:none}
   .transcription .phrase-tools .note-start {min-width:0}
-  .transcription-header > p {font-size:11px}
+  .song-player > p {font-size:11px}
   .song-save-status {min-width:0}
 }
 @container (max-width:320px) {
   .score-switch {width: 110px}
   .transcription .song-tools button {font-size:12px;padding-inline:5px}
-  .transcription-header > p:has(.song-save-status:empty) {display:none}
+  .song-player > p:has(.song-save-status:empty) {display:none}
 }

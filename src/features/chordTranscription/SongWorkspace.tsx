@@ -81,12 +81,40 @@ export function SongWorkspace({
   const settingsId = useId();
   const [adjusting, setAdjusting] = useState(false);
   const replacementHintId = useId();
-  const [mixerOpen, setMixerOpen] = useState(false);
-  const mixerId = useId();
   const phase = controls.separation.phase;
-  useEffect(() => {
-    if (phase === 'ready' || phase === 'error') setMixerOpen(true);
-  }, [phase]);
+  const [mixerOpen, setMixerOpen] = useState(phase === 'ready');
+  const mixerId = useId();
+  const mixing = controls.listening.mode === 'mix';
+  const busy = phase === 'processing' || phase === 'syncing';
+  const panelName = phase === 'ready' ? '调音台' : '分轨面板';
+  const mixerLabel = phase === 'ready' ? (mixing ? '混音' : '原曲') : busy ? '分轨中' : '分轨';
+  const mixerIcon = (
+    <svg
+      aria-hidden="true"
+      width="16"
+      height="16"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+    >
+      {busy ? (
+        <path className="mixer-spinner" d="M21 12a9 9 0 1 1-9-9" />
+      ) : phase !== 'ready' ? (
+        <path d="M3 5h11m4 0h3M3 12h4m4 0h10M3 19h14m4 0h.1" />
+      ) : mixing ? (
+        <>
+          <path d="M5 3v9m0 5v4M12 3v4m0 5v9M19 3v11m0 5v2" />
+          <circle cx="5" cy="14.5" r="2.5" />
+          <circle cx="12" cy="9.5" r="2.5" />
+          <circle cx="19" cy="16.5" r="2.5" />
+        </>
+      ) : (
+        <path d="M2 10v4m4-7v10m4-14v18m4-13v8m4-11v14m4-9v4" />
+      )}
+    </svg>
+  );
   const [calibrating, setCalibrating] = useState(false);
   const [analysisDraft, setAnalysisDraft] = useState<AnalysisDraft | null>(null);
   const hasResult = analysisDraft !== null;
@@ -362,10 +390,17 @@ export function SongWorkspace({
     setNotice('已删除该拍。');
   }
 
+  const songTitle = (
+    <div className="transcription-song">
+      <h2 ref={headingRef} tabIndex={-1} title={id}>
+        {id}
+      </h2>
+    </div>
+  );
   return (
     <>
       <div className="song-player">
-        <header className="transcription-header" aria-label="歌曲信息">
+        <div className="transcription-transport" aria-label="播放控制">
           {onBack && (
             <button
               className="song-back"
@@ -376,8 +411,8 @@ export function SongWorkspace({
               onClick={onBack}
             >
               <svg
-                width="20"
-                height="20"
+                width="16"
+                height="16"
                 viewBox="0 0 24 24"
                 fill="none"
                 stroke="currentColor"
@@ -386,71 +421,55 @@ export function SongWorkspace({
                 strokeLinejoin="round"
                 aria-hidden="true"
               >
-                <path d="M20 12H4m7-7-7 7 7 7" />
+                <path d="M15.5 5 8.5 12l7 7" />
               </svg>
+              返回
             </button>
           )}
-          <div className="transcription-song">
-            <h2 ref={headingRef} tabIndex={-1} title={id}>
-              {id}
-            </h2>
-          </div>
-          {saveStatus}
-        </header>
-        <div className="transcription-transport" aria-label="播放控制">
-          <button
-            className="transcription-play"
-            type="button"
-            aria-label={playLabel}
-            aria-busy={loading}
-            title={playLabel}
-            disabled={!available}
-            onClick={toggle}
-          >
-            <span
-              aria-hidden="true"
-              className={loading ? 'loading-glyph' : playing ? 'pause-glyph' : 'play-glyph'}
-            />
-          </button>
-          <div className="transcription-clock" aria-label="播放时间">
-            <strong>{formatTime(time)}</strong>
-            <ProgressBar time={time} duration={duration} disabled={!available} seek={seek} />
-            <span>{formatTime(duration)}</span>
-          </div>
-          <KeyControl
-            key={id}
-            audio={available ? decoded : null}
-            value={project.songKey}
-            onChange={(songKey) => update({ songKey })}
-          />
-          <button
-            type="button"
-            className="mixer-toggle"
-            disabled={!available}
-            aria-busy={phase === 'processing' || phase === 'syncing'}
-            data-active={controls.listening.mode === 'mix'}
-            aria-expanded={mixerOpen}
-            aria-controls={mixerOpen ? mixerId : undefined}
-            onClick={() => setMixerOpen(!mixerOpen)}
-          >
-            <svg
-              aria-hidden="true"
-              width="16"
-              height="16"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.8"
-              strokeLinecap="round"
+          <div className="playback-group" role="group" aria-label="歌曲播放">
+            <button
+              className="transcription-play"
+              type="button"
+              aria-label={playLabel}
+              aria-busy={loading}
+              title={playLabel}
+              disabled={!available}
+              onClick={toggle}
             >
-              <path d="M5 3v9m0 5v4M12 3v4m0 5v9M19 3v11m0 5v2" />
-              <circle cx="5" cy="14.5" r="2.5" />
-              <circle cx="12" cy="9.5" r="2.5" />
-              <circle cx="19" cy="16.5" r="2.5" />
-            </svg>
-            分轨
-          </button>
+              <span
+                aria-hidden="true"
+                className={loading ? 'loading-glyph' : playing ? 'pause-glyph' : 'play-glyph'}
+              />
+            </button>
+            <div className="transcription-clock" aria-label="播放时间">
+              <strong>{formatTime(time)}</strong>
+              <ProgressBar time={time} duration={duration} disabled={!available} seek={seek} />
+              <span>{formatTime(duration)}</span>
+            </div>
+          </div>
+          <div className="player-tools" role="group" aria-label="音频工具">
+            <KeyControl
+              key={id}
+              audio={available ? decoded : null}
+              value={project.songKey}
+              onChange={(songKey) => update({ songKey })}
+            />
+            <button
+              type="button"
+              className="mixer-toggle"
+              data-active={mixing}
+              disabled={!available}
+              aria-expanded={mixerOpen}
+              aria-controls={mixerOpen ? mixerId : undefined}
+              title={(mixerOpen ? '收起' : '展开') + panelName}
+              onClick={() => setMixerOpen((open) => !open)}
+            >
+              {mixerIcon}
+              {mixerLabel}
+            </button>
+          </div>
         </div>
+        {saveStatus}
         {available && mixerOpen && (
           <div id={mixerId}>
             <StemMixer {...controls} />
@@ -487,9 +506,7 @@ export function SongWorkspace({
               type="button"
               ref={beatButton}
               className="transcription-calibration-toggle"
-              aria-description={
-                analysisDraft ? '分析结果待确认' : analyzing ? '分析中' : undefined
-              }
+              aria-description={analysisDraft ? '分析结果待确认' : analyzing ? '分析中' : undefined}
               disabled={!calibrating && (!available || detecting)}
               aria-expanded={calibrating}
               aria-controls={calibrating && available ? calibrationId : undefined}
@@ -676,6 +693,7 @@ export function SongWorkspace({
           key={id}
           practice={{
             tools: melodyTools,
+            songTitle,
             playFrom,
             playing,
             seek,
@@ -701,6 +719,7 @@ export function SongWorkspace({
             <ScoreGrid
               sectionTools={sectionTools}
               calibrating={calibrating}
+              songTitle={songTitle}
               measures={measures}
               sections={sections}
               beatsPerMeasure={usesDetectedMeasures ? undefined : METERS[displayMeter]}
@@ -717,6 +736,7 @@ export function SongWorkspace({
             />
           ) : (
             <div className="transcription-score-empty">
+              {songTitle}
               <p role={detecting ? 'status' : undefined}>
                 {detecting
                   ? '正在快速识别拍点…'

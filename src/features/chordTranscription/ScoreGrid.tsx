@@ -7,6 +7,7 @@ import { formatTime, measureName } from './score';
 import type { Beat, Measure } from './score';
 
 interface ScoreGridProps {
+  songTitle?: React.ReactNode;
   sectionTools?: HTMLDivElement | null;
   calibrating?: boolean;
   measures: Measure[];
@@ -51,6 +52,7 @@ function sectionStartsFor(measures: Measure[], sections: SongSection[]) {
 }
 
 export const ScoreGrid = memo(function ScoreGrid({
+  songTitle,
   sectionTools,
   calibrating,
   measures,
@@ -274,6 +276,7 @@ export const ScoreGrid = memo(function ScoreGrid({
     <>
       {sectionTools ? createPortal(picker, sectionTools) : sectionTools === undefined && picker}
       <div className="transcription-grid-scroll" data-grouped={groups.length > 1} ref={scrollArea}>
+        {songTitle}
         <div className="transcription-grid" ref={grid}>
           {groups.map(({ start, end, range, section }) => (
             <div

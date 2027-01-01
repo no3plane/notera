@@ -153,6 +153,7 @@ export function LyricsPanel({
   return (
     <>
       {practice?.tools ? createPortal(settings, practice.tools) : settings}
+      {(!saved || expanded) && practice?.songTitle}
       <div className="song-lyrics" id={settingsId} hidden={!expanded}>
         <form
           onSubmit={(e) => {

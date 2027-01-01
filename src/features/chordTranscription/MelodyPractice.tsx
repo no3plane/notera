@@ -4,6 +4,7 @@ import { NoteEntry, WrittenLine, type MelodyNotes } from './NoteEntry';
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { formatTime } from './score';
 export type Practice = {
+  songTitle?: React.ReactNode;
   tools?: HTMLDivElement | null;
   songKey?: string;
   seek: (time: number) => void;
@@ -74,7 +75,8 @@ export function MelodyPractice({
   const focus = Math.min(rows.length - 1, writing ?? editing ?? Math.max(0, index));
   useLayoutEffect(() => {
     const parent = list.current;
-    const el = parent?.children[writing ?? active] as HTMLElement | undefined;
+    const el = parent?.querySelectorAll(':scope > button')[writing ?? active] as
+      HTMLElement | undefined;
     if (!parent || !el || editing !== null) return;
     const top = el.offsetTop;
     if (
@@ -83,7 +85,13 @@ export function MelodyPractice({
     )
       parent.scrollTop = Math.max(0, top - parent.clientHeight * 0.38);
   }, [writing === null ? active : writing, editing, writing]);
-  if (!rows.length) return <p>当前音频范围内没有可练习的歌词。</p>;
+  if (!rows.length)
+    return (
+      <>
+        {practice.songTitle}
+        <p>当前音频范围内没有可练习的歌词。</p>
+      </>
+    );
   function jump(i: number) {
     if (!rows[i]) return;
     setEditing(null);
@@ -186,6 +194,7 @@ export function MelodyPractice({
         </div>
       )}
       <div className="phrase-list" ref={list}>
+        {practice.songTitle}
         {rows.map((r, i) => (
           <button
             key={r.key}
