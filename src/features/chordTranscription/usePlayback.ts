@@ -86,6 +86,16 @@ export function usePlayback(audio: Blob | null, storage?: StemStorage) {
     setTime(next);
   }, []);
 
+  const playFrom = useCallback(
+    (seconds: number) => {
+      const player = media.current;
+      if (!player?.duration) return;
+      seek(seconds);
+      if (player.paused) startPlaying(player);
+    },
+    [seek, startPlaying],
+  );
+
   const toggle = useCallback(() => {
     const player = media.current;
     if (!player?.duration) return;
@@ -94,6 +104,7 @@ export function usePlayback(audio: Blob | null, storage?: StemStorage) {
   }, [startPlaying]);
 
   return {
+    playFrom,
     controls,
     decoded,
     duration,

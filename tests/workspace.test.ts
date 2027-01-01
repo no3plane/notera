@@ -101,3 +101,21 @@ it('skips malformed projects and refuses to remove folders containing unrelated 
   await deleteProject(root, song.project.id);
   expect((await listProjects(root)).projects).toHaveLength(0);
 });
+
+it('restores lyrics, numbered notes and timing edits after reopening and resaving another setting', async () => {
+  const root = directory();
+  const { directory: folder, project } = await importSong(root, new File(['audio'], '练习.mp3'));
+  const lyrics = {
+    label: '练习',
+    lrc: '[00:01]甲乙丙\n[00:05]丁戊',
+    shift: -100,
+    notes: { 0: ["1'3", '', '6,'], 1: ['2'] },
+    timings: { 1: 5.2 },
+  };
+  await saveProject(folder, { ...project, duration: 10, lyrics });
+  expect((await listProjects(root)).projects[0].lyrics).toEqual(lyrics);
+  const reopened = await loadSong(root, project.id);
+  expect(reopened.project.lyrics).toEqual(lyrics);
+  await saveProject(folder, { ...reopened.project, songKey: 'G 大调' });
+  expect((await loadSong(root, project.id)).project.lyrics).toEqual(lyrics);
+});

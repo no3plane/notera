@@ -40,6 +40,12 @@ it('starts at zero, keeps seeks local and releases the audio URL', async () => {
       player.dispatchEvent(new Event('pause'));
     });
     expect(result.current.time).toBe(72.5);
+    act(() => {
+      player.currentTime = 74;
+      player.dispatchEvent(new Event('timeupdate'));
+    });
+    expect(player.currentTime).toBe(74);
+    expect(player.playbackRate).toBe(1);
     unmount();
     const reopened = renderHook(() => usePlayback(blob));
     await waitFor(() => expect(reopened.result.current.decoded).toBeTruthy());

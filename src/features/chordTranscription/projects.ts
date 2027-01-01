@@ -1,3 +1,4 @@
+import { validNotes, type MelodyNotes } from './NoteEntry';
 import { METERS, MIN_BEAT_GAP } from './score';
 import type { Beat, Score } from './score';
 import type { Mix } from './listening';
@@ -31,6 +32,13 @@ export interface Project {
   duration: number;
   analysis: Analysis | null;
   songKey?: string;
+  lyrics?: {
+    label: string;
+    lrc: string;
+    shift: number;
+    notes?: MelodyNotes;
+    timings?: Record<number, number>;
+  };
   sections?: SongSection[];
   updatedAt: number;
 }
@@ -72,6 +80,20 @@ function validProject(value: unknown): value is Project {
   )
     return false;
   if (p.sections !== undefined && !validSections(p.sections, p.duration)) return false;
+  if (
+    p.lyrics !== undefined &&
+    (!p.lyrics ||
+      typeof p.lyrics.label !== 'string' ||
+      typeof p.lyrics.lrc !== 'string' ||
+      !Number.isFinite(p.lyrics.shift) ||
+      (p.lyrics.notes !== undefined && !validNotes(p.lyrics.notes)) ||
+      (p.lyrics.timings !== undefined &&
+        (!p.lyrics.timings ||
+          typeof p.lyrics.timings !== 'object' ||
+          Array.isArray(p.lyrics.timings) ||
+          !Object.values(p.lyrics.timings).every(Number.isFinite))))
+  )
+    return false;
   const { analysis } = p;
   return (
     analysis === null ||
@@ -183,8 +205,7 @@ export async function readFile(dir: Directory, name: string) {
 async function readProject(dir: Directory): Promise<Project> {
   const data = JSON.parse(await (await readFile(dir, 'project.json')).text());
   if (!validProject(data)) throw Error('歌曲信息损坏');
-  const { audioName, mix, duration, analysis, sections, songKey, updatedAt } = data;
-  return { id: dir.name, audioName, mix, duration, analysis, sections, songKey, updatedAt };
+  return { ...data, id: dir.name };
 }
 
 export async function listProjects(root: Directory) {

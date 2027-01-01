@@ -27,7 +27,7 @@ export function loadChordPiano(audio: AudioContext) {
 export function createChordPiano(audio: AudioContext, output: AudioNode, buffer: AudioBuffer) {
   const active = new Map<AudioBufferSourceNode, number>();
 
-  function play(chord: ListeningChord, at: number, seconds: number) {
+  function play(chord: Pick<ListeningChord, 'tones'>, at: number, seconds: number) {
     // Leave time between strikes, even when a chord is repeated or the sequence loops.
     const end = at + Math.min(seconds * 0.88, 1.65);
     const level = 0.8 / Math.sqrt(chord.tones.length);
